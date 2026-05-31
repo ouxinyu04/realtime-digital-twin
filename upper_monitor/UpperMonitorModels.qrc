@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/UpperMonitor/qml/assets/models">
+    <file alias="robot_body.mesh">../assets/models/robot_body.mesh</file>
+    <file alias="mecanum_wheel.mesh">../assets/models/mecanum_wheel.mesh</file>
+  </qresource>
+</RCC>

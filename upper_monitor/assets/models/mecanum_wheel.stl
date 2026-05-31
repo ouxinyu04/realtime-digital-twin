@@ -1,0 +1,86 @@
+solid mecanum_wheel
+  facet normal 0 1 0
+    outer loop
+      vertex -35 20 -35
+      vertex 35 20 -35
+      vertex 35 20 35
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex -35 20 -35
+      vertex 35 20 35
+      vertex -35 20 35
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex -35 -20 -35
+      vertex 35 -20 35
+      vertex 35 -20 -35
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex -35 -20 -35
+      vertex -35 -20 35
+      vertex 35 -20 35
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 35 -20 -35
+      vertex 35 -20 35
+      vertex 35 20 35
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 35 -20 -35
+      vertex 35 20 35
+      vertex 35 20 -35
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex -35 -20 -35
+      vertex -35 20 35
+      vertex -35 -20 35
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex -35 -20 -35
+      vertex -35 20 -35
+      vertex -35 20 35
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -35 -20 35
+      vertex -35 20 35
+      vertex 35 20 35
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -35 -20 35
+      vertex 35 20 35
+      vertex 35 -20 35
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex -35 -20 -35
+      vertex 35 20 -35
+      vertex -35 20 -35
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex -35 -20 -35
+      vertex 35 -20 -35
+      vertex 35 20 -35
+    endloop
+  endfacet
+endsolid mecanum_wheel
