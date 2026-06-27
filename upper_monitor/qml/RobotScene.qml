@@ -280,4 +280,365 @@ Window {
             }
         }
     }
+
+    function alarmColor(level) {
+        if (level === "CRITICAL" || level === "ERROR" || level === "FATAL") {
+            return "#e74c3c"
+        }
+        if (level === "WARN") {
+            return "#f39c12"
+        }
+        return "#3498db"
+    }
+
+    function summaryNumber(value, digits, suffix) {
+        if (typeof value !== "number" || !isFinite(value)) {
+            return "--"
+        }
+        return value.toFixed(digits) + suffix
+    }
+
+    function recentLogRows() {
+        if (!logCenter || !logCenter.recentLogs) {
+            return []
+        }
+
+        var logs = logCenter.recentLogs
+        return logs.slice(Math.max(0, logs.length - 5))
+    }
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: 16
+        width: 220
+        height: 72
+        color: "#88000000"
+        radius: 6
+        border.color: statusIndicator.color
+        border.width: 1
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 6
+
+            Row {
+                spacing: 8
+
+                Rectangle {
+                    id: statusIndicator
+                    width: 10
+                    height: 10
+                    radius: 5
+                    color: statusMonitor && statusMonitor.deviceOnline ? "#2ecc71"
+                                                                      : (statusMonitor && statusMonitor.clientConnected ? "#f39c12" : "#e74c3c")
+                }
+
+                Text {
+                    text: telemetry && telemetry.connectionStatus ? telemetry.connectionStatus : "等待连接"
+                    color: "#f5f5f5"
+                    font.pixelSize: 18
+                }
+            }
+
+            Text {
+                text: statusMonitor && statusMonitor.lastPacketAgeMs >= 0
+                      ? "最近报文: " + statusMonitor.lastPacketAgeMs + " ms"
+                      : "最近报文: --"
+                color: "#d0d0d0"
+                font.pixelSize: 14
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.topMargin: 104
+        anchors.leftMargin: 16
+        width: 260
+        height: 264
+        color: "#88000000"
+        radius: 6
+        border.color: "#666666"
+        border.width: 1
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
+            Text {
+                text: "统计"
+                color: "#f5f5f5"
+                font.pixelSize: 16
+                font.bold: true
+            }
+
+            Grid {
+                columns: 2
+                rowSpacing: 6
+                columnSpacing: 16
+
+                Text { text: "接收帧"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: networkStats ? networkStats.receivedFrameCount : 0; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "丢弃帧"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: networkStats ? networkStats.droppedFrameCount : 0; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "CRC错误"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: networkStats ? networkStats.crcErrorCount : 0; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "重同步"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: networkStats ? networkStats.resyncCount : 0; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "吞吐量"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetryStats ? telemetryStats.throughputFps.toFixed(1) + " fps" : "0.0 fps"; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "错误率"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetryStats ? telemetryStats.errorRatePercent.toFixed(1) + "%" : "0.0%"; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "CRC错误率"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetryStats ? telemetryStats.crcErrorRatePercent.toFixed(1) + "%" : "0.0%"; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "队列长度"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetryStats ? telemetryStats.queueLength : (telemetry ? telemetry.pendingPacketCount : 0); color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "最大队列"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetryStats ? telemetryStats.maxQueueLength : 0; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "UI间隔"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetry ? telemetry.packetConsumeIntervalMs + " ms" : "0 ms"; color: "#ffffff"; font.pixelSize: 13 }
+                Text { text: "统计间隔"; color: "#d0d0d0"; font.pixelSize: 13 }
+                Text { text: telemetryStats ? telemetryStats.statsUpdateIntervalMs + " ms" : "0 ms"; color: "#ffffff"; font.pixelSize: 13 }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.topMargin: 384
+        anchors.leftMargin: 16
+        width: 300
+        height: 236
+        color: "#88000000"
+        radius: 6
+        border.color: alarmCenter && alarmCenter.activeAlarmCount > 0
+                      ? root.alarmColor(alarmCenter.activeAlarms[0].level)
+                      : "#666666"
+        border.width: 1
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
+            Row {
+                spacing: 8
+
+                Text {
+                    text: "告警中心"
+                    color: "#f5f5f5"
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+
+                Text {
+                    text: alarmCenter ? alarmCenter.activeAlarmCount : 0
+                    color: alarmCenter && alarmCenter.activeAlarmCount > 0 ? "#ffffff" : "#d0d0d0"
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+            }
+
+            Text {
+                visible: !alarmCenter || alarmCenter.activeAlarmCount === 0
+                text: "当前无活动告警"
+                color: "#d0d0d0"
+                font.pixelSize: 13
+            }
+
+            Repeater {
+                model: alarmCenter ? alarmCenter.activeAlarms : []
+
+                Row {
+                    width: parent ? parent.width : 0
+                    spacing: 8
+
+                    Rectangle {
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: root.alarmColor(modelData.level)
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+
+                    Column {
+                        width: parent.width - 16
+                        spacing: 2
+
+                        Text {
+                            text: modelData.level + " / " + modelData.code
+                            color: root.alarmColor(modelData.level)
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+
+                        Text {
+                            text: modelData.message
+                            color: "#ffffff"
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 16
+        width: 360
+        height: 176
+        color: "#88000000"
+        radius: 6
+        border.color: "#666666"
+        border.width: 1
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
+            Text {
+                text: "历史摘要"
+                color: "#f5f5f5"
+                font.pixelSize: 16
+                font.bold: true
+            }
+
+            Column {
+                spacing: 6
+
+                Row {
+                    spacing: 12
+
+                    Text { text: "窗口"; color: "#d0d0d0"; font.pixelSize: 12; width: 40 }
+                    Text { text: "包/s"; color: "#d0d0d0"; font.pixelSize: 12; width: 44 }
+                    Text { text: "错误率"; color: "#d0d0d0"; font.pixelSize: 12; width: 54 }
+                    Text { text: "CRC率"; color: "#d0d0d0"; font.pixelSize: 12; width: 54 }
+                    Text { text: "最大队列"; color: "#d0d0d0"; font.pixelSize: 12; width: 50 }
+                }
+
+                Repeater {
+                    model: telemetryHistory ? telemetryHistory.statsSummaries : []
+
+                    Row {
+                        spacing: 12
+
+                        Text {
+                            text: modelData.windowMinutes + "m"
+                            color: "#ffffff"
+                            font.pixelSize: 12
+                            width: 40
+                        }
+
+                        Text {
+                            text: modelData.valid ? root.summaryNumber(modelData.avgPacketsPerSecond, 1, "") : "--"
+                            color: "#ffffff"
+                            font.pixelSize: 12
+                            width: 44
+                        }
+
+                        Text {
+                            text: modelData.valid ? root.summaryNumber(modelData.avgErrorRatePercent, 1, "%") : "--"
+                            color: "#ffffff"
+                            font.pixelSize: 12
+                            width: 54
+                        }
+
+                        Text {
+                            text: modelData.valid ? root.summaryNumber(modelData.avgCrcErrorRatePercent, 1, "%") : "--"
+                            color: "#ffffff"
+                            font.pixelSize: 12
+                            width: 54
+                        }
+
+                        Text {
+                            text: modelData.valid ? modelData.maxQueueLength : "--"
+                            color: "#ffffff"
+                            font.pixelSize: 12
+                            width: 50
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: 208
+        anchors.rightMargin: 16
+        width: 360
+        height: 248
+        color: "#88000000"
+        radius: 6
+        border.color: logCenter && logCenter.recentLogCount > 0 ? "#e74c3c" : "#666666"
+        border.width: 1
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+
+            Row {
+                spacing: 8
+
+                Text {
+                    text: "日志中心"
+                    color: "#f5f5f5"
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+
+                Text {
+                    text: logCenter ? logCenter.recentLogCount : 0
+                    color: logCenter && logCenter.recentLogCount > 0 ? "#ffffff" : "#d0d0d0"
+                    font.pixelSize: 16
+                    font.bold: true
+                }
+            }
+
+            Text {
+                visible: !logCenter || logCenter.recentLogCount === 0
+                text: "暂无 WARN/ERROR 日志"
+                color: "#d0d0d0"
+                font.pixelSize: 13
+            }
+
+            Repeater {
+                model: root.recentLogRows()
+
+                Column {
+                    width: parent ? parent.width : 0
+                    spacing: 2
+
+                    Text {
+                        text: modelData.timestamp + " / " + modelData.level
+                        color: root.alarmColor(modelData.level)
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                        width: parent.width
+                    }
+
+                    Text {
+                        text: modelData.message
+                        color: "#ffffff"
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                        width: parent.width
+                    }
+                }
+            }
+        }
+    }
 }

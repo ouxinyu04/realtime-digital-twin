@@ -31,12 +31,57 @@ RobotScene.qml
 3D Scene
 ```
 
+## Industrial System Abstraction
+- System type: industrial mobile-device telemetry and media ingestion monitor.
+- Primary field function: receive device telemetry, maintain observable state, and prepare encoded camera data for network transport.
+- Boundary: visualization and data transport preparation only; no command/control loop and no playback subsystem.
+
+## Extended Multimedia Data Flow
+```text
+CameraFrame
+        |
+        | raw frame metadata + pixels
+        v
+VideoEncoder
+        |
+        | H264/H265 structure-level encoded packet
+        v
+DataController
+        |
+        | SafeQueue<EncodedVideoPacket>
+        v
+network video send queue
+```
+
+## Industrial Capability Mapping
+| Existing function | Industrial capability tag |
+| --- | --- |
+| `TcpReceiver` parser | stream ingestion |
+| TCP sticky/half packet FSM | stream reassembly |
+| CRC validation and resync | packet integrity and recovery |
+| `SafeQueue` | backpressure handling |
+| `TelemetryViewModel` | system state modeling |
+| `DeviceStatusMonitor` | system lifecycle |
+| `TelemetryStatsCollector` | system telemetry |
+| `VideoEncoder` | edge media encoding |
+| `SafeQueue<EncodedVideoPacket>` | media transport buffering |
+
+## Industrial Uncertainty Dimensions
+| Dimension | Project expression |
+| --- | --- |
+| Latency | 20Hz telemetry input, 16ms UI polling, encoded video waits in send queue |
+| Packet loss | dropped frame and CRC counters; video packets carry sequence/frameId |
+| Exception recovery | TCP resync, client reset, queue clear APIs |
+| State transition | `FindHead -> CheckLength -> ValidateCrc`, device online/offline state |
+| Resource bottleneck | packet queue length, max queue length, encoded payload size |
+
 ## Frozen Module Responsibilities
 - `include/protocol.h`: owns packet layout, payload constants, CRC calculation, and packet factory.
 - `mock_client`: owns test telemetry generation and TCP sending.
 - `TcpReceiver`: owns networking, stream buffering, parsing, packet framing, and CRC validation.
 - `DataController`: owns shared packet queue access.
 - `SafeQueue`: owns thread-safe producer-consumer mechanics.
+- `VideoEncoder`: owns lightweight camera-frame encode/decode boundary for media transport packets.
 - `TelemetryViewModel`: owns telemetry state modeling and QML-facing properties.
 - `RobotScene.qml`: owns rendering, camera, scene graph, mesh offsets, and visual animation.
 

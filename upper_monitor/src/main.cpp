@@ -1,18 +1,38 @@
+#include "upper_monitor/AlarmCenter.h"
+#include "upper_monitor/ConfigManager.h"
+#include "upper_monitor/DeviceStatusMonitor.h"
+#include "upper_monitor/Logger.h"
 #include "upper_monitor/TcpReceiver.h"
-
+#include "upper_monitor/TelemetryHistoryStore.h"
+#include "upper_monitor/TelemetryStatsCollector.h"
 #include "upper_monitor/TelemetryViewModel.h"
 
 #include <QDebug>
 #include <QGuiApplication>
+#include <QHostAddress>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QUrl>
 
 int main(int argc, char* argv[])
 {
     QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("upper_monitor"));
+
+    const AppConfig config = ConfigManager::load();
+    if (!Logger::initialize(config.logDirectory)) {
+        qWarning() << "logger initialize failed, fallback to console output only";
+    }
 
     TcpReceiver receiver;
     TelemetryViewModel telemetry;
+    DeviceStatusMonitor statusMonitor(config.heartbeatTimeoutMs);
+    TelemetryStatsCollector statsCollector(&receiver);
+    AlarmCenter alarmCenter;
+    TelemetryHistoryStore historyStore;
+    if (!historyStore.initialize(config.telemetryDatabasePath)) {
+        qWarning() << "telemetry history store disabled";
+    }
 
     QObject::connect(&receiver, &TcpReceiver::clientConnected, [](const QString& peer) {
         qInfo() << "client connected:" << peer;
@@ -23,19 +43,41 @@ int main(int argc, char* argv[])
     QObject::connect(&receiver, &TcpReceiver::errorOccurred, [](const QString& message) {
         qWarning() << "tcp error:" << message;
     });
+    QObject::connect(&receiver, &TcpReceiver::clientConnected, &statusMonitor, &DeviceStatusMonitor::onClientConnected);
+    QObject::connect(&receiver, &TcpReceiver::clientDisconnected, &statusMonitor, &DeviceStatusMonitor::onClientDisconnected);
+    QObject::connect(&receiver, &TcpReceiver::packetReceived, &statusMonitor, &DeviceStatusMonitor::onPacketReceived);
+    QObject::connect(&receiver, &TcpReceiver::packetReceived, &historyStore, &TelemetryHistoryStore::onPacketReceived);
+    QObject::connect(&receiver, &TcpReceiver::errorOccurred, &statusMonitor, &DeviceStatusMonitor::onErrorOccurred);
+    QObject::connect(&statsCollector, &TelemetryStatsCollector::statsUpdated, &historyStore, &TelemetryHistoryStore::onStatsUpdated);
+    QObject::connect(&statusMonitor, &DeviceStatusMonitor::statusChanged, [&telemetry, &statusMonitor]() {
+        telemetry.setConnectionStatus(statusMonitor.statusText());
+    });
+    telemetry.setConnectionStatus(statusMonitor.statusText());
+    alarmCenter.setThresholds(config.alarmThresholds);
+    alarmCenter.bind(&statusMonitor, &statsCollector, &telemetry);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("telemetry", &telemetry);
-    engine.loadFromModule("UpperMonitor", "RobotScene");
+    engine.rootContext()->setContextProperty("statusMonitor", &statusMonitor);
+    engine.rootContext()->setContextProperty("networkStats", &receiver);
+    engine.rootContext()->setContextProperty("telemetryStats", &statsCollector);
+    engine.rootContext()->setContextProperty("alarmCenter", &alarmCenter);
+    engine.rootContext()->setContextProperty("telemetryHistory", &historyStore);
+    engine.rootContext()->setContextProperty("logCenter", Logger::logCenter());
+    engine.load(QUrl(QStringLiteral("qrc:/UpperMonitor/qml/RobotScene.qml")));
     if (engine.rootObjects().isEmpty()) {
+        Logger::shutdown();
         return 1;
     }
 
-    constexpr quint16 kListenPort = 9000;
-    if (!receiver.startListen(kListenPort)) {
+    const QHostAddress bindAddress(config.bindAddress);
+    if (!receiver.startListen(config.listenPort, bindAddress)) {
+        Logger::shutdown();
         return 1;
     }
 
-    qInfo() << "upper monitor listening on port" << kListenPort;
-    return app.exec();
+    qInfo() << "upper monitor listening on" << bindAddress.toString() << ":" << config.listenPort;
+    const int exitCode = app.exec();
+    Logger::shutdown();
+    return exitCode;
 }

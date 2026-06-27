@@ -1,0 +1,15 @@
+{
+    "bindAddress": "0.0.0.0",
+    "listenPort": 9000,
+    "heartbeatTimeoutMs": 1500,
+    "logDirectory": "logs",
+    "telemetryDatabasePath": "data/telemetry_history.db",
+    "alarmThresholds": {
+        "lowBatteryWarnPercent": 20,
+        "lowBatteryCriticalPercent": 10,
+        "crcWarnRatePercent": 5,
+        "crcCriticalRatePercent": 20,
+        "queueWarnLength": 10,
+        "queueCriticalLength": 50
+    }
+}

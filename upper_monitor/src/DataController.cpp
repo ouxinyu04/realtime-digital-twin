@@ -30,3 +30,24 @@ void DataController::clearPackets()
 {
     packetQueue_.clear();
 }
+
+void DataController::enqueueCameraFrame(const CameraFrame& frame)
+{
+    std::lock_guard<std::mutex> lock(videoEncoderMutex_);
+    networkVideoSendQueue_.push(videoEncoder_.encode(frame));
+}
+
+bool DataController::tryPopVideoPacket(EncodedVideoPacket& packet)
+{
+    return networkVideoSendQueue_.tryPop(packet);
+}
+
+std::size_t DataController::pendingVideoPacketCount() const
+{
+    return networkVideoSendQueue_.size();
+}
+
+void DataController::clearVideoPackets()
+{
+    networkVideoSendQueue_.clear();
+}

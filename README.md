@@ -1,5 +1,39 @@
 # Real-Time Digital Twin Telemetry System
 
+## Industrial System Type
+
+工业移动设备多源数据接入与可视化监视系统。
+
+落地功能边界：
+- AGV/移动设备遥测通过 TCP 二进制流进入上位机。
+- 位置、电量、轮速等遥测映射为数字孪生显示状态。
+- 相机帧通过 `VideoEncoder` 进行 H264/H265 结构级编码模拟，进入网络发送队列。
+- 视频链路只补全 Camera -> encode -> send queue，不包含播放、推流服务或控制闭环。
+
+## Industrial Capability Tags
+
+| Existing Function | Industrial Capability Tag |
+| --- | --- |
+| TCP binary parser | stream ingestion |
+| Sticky/half packet state machine | stream reassembly |
+| CRC validation and resync | packet integrity and recovery |
+| SafeQueue producer-consumer model | backpressure handling |
+| TelemetryViewModel state boundary | system state modeling |
+| DeviceStatusMonitor | system lifecycle |
+| TelemetryStatsCollector | system telemetry |
+| VideoEncoder | edge media encoding |
+| Encoded video send queue | media transport buffering |
+
+## Industrial Uncertainty Dimensions
+
+| Dimension | Current Expression |
+| --- | --- |
+| 延迟 | 20Hz 输入、UI 定时批量消费、视频包先进入发送队列 |
+| 丢包 | CRC 错误计数、dropped frame 统计、视频包可按队列长度观测堆积 |
+| 异常恢复 | TCP resync、客户端断开后重置连接、编码包保留 sequence/frameId |
+| 状态机切换 | TcpReceiver: FindHead -> CheckLength -> ValidateCrc |
+| 资源瓶颈 | SafeQueue 长度、max queue length、视频 payload 大小 |
+
 基于 Qt6 / Qt Quick 3D 的工业设备数字孪生上位机，实现从二进制协议解析到 3D 实时渲染的完整数据管线。
 
 ## Architecture
@@ -13,13 +47,13 @@
 │  Q_PROPERTY → single source of truth for QML        │
 ├─────────────────────────────────────────────────────┤
 │  Layer 3: Concurrency         (DataController       │
-│           Engine                 + SafeQueue)        │
+│           Engine                 + SafeQueue)       │
 │  Thread-safe producer-consumer queue                │
 ├─────────────────────────────────────────────────────┤
 │  Layer 2: Network & Parsing   (TcpReceiver)         │
 │  TCP receive, frame sync, CRC validation            │
 ├─────────────────────────────────────────────────────┤
-│  Layer 1: Data Source         (mock_client)          │
+│  Layer 1: Data Source         (mock_client)         │
 │  Binary telemetry generation at 20 Hz               │
 └─────────────────────────────────────────────────────┘
 ```
@@ -42,6 +76,15 @@ mock_client ──TCP──→ TcpReceiver ──push──→ SafeQueue ──t
 - Producer (TcpReceiver) and consumer (ViewModel) fully decoupled via queue
 - Batch drain strategy: consumer empties queue per tick, single UI update per frame
 
+### Runtime Observability
+- Frame counters: received frames, dropped frames, CRC errors, and resync count
+- Per-second telemetry stats: throughput, error rate, CRC error rate, queue length, and max queue length
+- Qt message logging plus SQLite persistence for telemetry history and stats snapshots
+
+### Protocol Verification
+- Mock TCP client supports `normal`, `sticky`, `half`, `error`, and `mixed` send modes
+- CTest/QtTest coverage for normal packets, sticky packets, half packets, and CRC-error resync
+
 ### MVVM Architecture
 - `TelemetryViewModel` exposes 8 `Q_PROPERTY` values with a shared `NOTIFY` signal
 - Coordinate transformation: protocol meters → CAD millimeters, Y-up axis mapping
@@ -57,12 +100,12 @@ mock_client ──TCP──→ TcpReceiver ──push──→ SafeQueue ──t
 | Component | Technology |
 |-----------|-----------|
 | Language | C++17 |
-| UI Framework | Qt 6 (Core, Network, Qml, Quick, Quick3D) |
+| UI Framework | Qt 6 (Core, Network, Qml, Quick, Quick3D, Sql, Test) |
 | 3D Rendering | Qt Quick 3D |
 | Build System | CMake ≥ 3.16 |
 | Concurrency | std::mutex, std::condition_variable, QTimer |
 | Protocol | Custom binary frame, XOR CRC-8 |
-| Architecture | MVVM, Producer-Consumer |
+| Architecture | MVVM, Producer-Consumer, Observability |
 
 ## Build & Run
 
@@ -76,6 +119,7 @@ mock_client ──TCP──→ TcpReceiver ──push──→ SafeQueue ──t
 ```bash
 cmake -B build -DCMAKE_PREFIX_PATH=<Qt_install_path>
 cmake --build build
+ctest --test-dir build
 ```
 
 ### Run
@@ -107,13 +151,20 @@ Default: `127.0.0.1:9000`, device_id = 1
 │   │   ├── main.cpp            # Qt application entry point
 │   │   ├── TcpReceiver.cpp     # State machine: FindHead → CheckLength → ValidateCrc
 │   │   ├── DataController.cpp  # Singleton implementation
+│   │   ├── TelemetryStatsCollector.cpp # Throughput/error-rate/queue stats
 │   │   └── TelemetryViewModel.cpp # Coordinate transform + wheel integration
+│   ├── tests/
+│   │   └── TcpReceiverTests.cpp # QtTest protocol parser tests
 │   ├── qml/
 │   │   └── RobotScene.qml      # Qt Quick 3D scene (AGV model + camera)
 │   └── assets/models/          # CAD meshes (robot_body, mecanum_wheel)
 └── docs/
     └── architecture.md         # Frozen architecture specification
 ```
+
+## Acknowledgment
+
+This project is a fork of [RoboticUserInterface](https://github.com/ADrownFish/RoboticUserInterface) by [ADrownFish](https://github.com/ADrownFish), originally licensed under the MIT License. The digital twin upper monitor (`upper_monitor/`) is an independent module built on top of the original framework's concepts.
 
 ## License
 

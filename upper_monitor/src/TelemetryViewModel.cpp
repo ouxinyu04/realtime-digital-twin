@@ -2,6 +2,7 @@
 
 #include "upper_monitor/DataController.h"
 
+#include <QDateTime>
 #include <QTimer>
 
 #include <cmath>
@@ -22,6 +23,9 @@ TelemetryViewModel::TelemetryViewModel(QObject* parent)
       yaw_(0.0F),
       batteryLevel_(0.0F),
       wheelRotations_{0.0F, 0.0F, 0.0F, 0.0F},
+      connectionStatus_(QStringLiteral("等待连接")),
+      lastConsumeTimestampMs_(0),
+      packetConsumeIntervalMs_(0),
       timer_(new QTimer(this))
 {
     // 面试考点: 20Hz 网络数据先进入 SafeQueue 缓冲, UI 主线程用定时器批量取最新值, 避免 Qt::QueuedConnection 堆积时阻塞绘制.
@@ -69,19 +73,46 @@ float TelemetryViewModel::wheelRrRotation() const
     return wheelRotations_[3];
 }
 
+int TelemetryViewModel::pendingPacketCount() const
+{
+    return static_cast<int>(DataController::instance().pendingPacketCount());
+}
+
+int TelemetryViewModel::packetConsumeIntervalMs() const
+{
+    return packetConsumeIntervalMs_;
+}
+
+QString TelemetryViewModel::connectionStatus() const
+{
+    return connectionStatus_;
+}
+
+void TelemetryViewModel::setConnectionStatus(const QString& connectionStatus)
+{
+    if (connectionStatus_ == connectionStatus) {
+        return;
+    }
+
+    connectionStatus_ = connectionStatus;
+    emit connectionStatusChanged();
+}
+
 void TelemetryViewModel::consumePackets()
 {
-    bool updated = false;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (lastConsumeTimestampMs_ > 0) {
+        packetConsumeIntervalMs_ = calculateIntervalMs(nowMs, lastConsumeTimestampMs_);
+    }
+    lastConsumeTimestampMs_ = nowMs;
+
     agv_protocol::AgvPacket packet{};
 
     while (DataController::instance().tryPopPacket(packet)) {
         applyPacket(packet);
-        updated = true;
     }
 
-    if (updated) {
-        emit telemetryChanged();
-    }
+    emit telemetryChanged();
 }
 
 void TelemetryViewModel::applyPacket(const agv_protocol::AgvPacket& packet)

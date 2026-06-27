@@ -3,7 +3,7 @@
 #include "upper_monitor/DataController.h"
 
 #include <QAbstractSocket>
-#include <QMetaType>
+#include <QDebug>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -12,10 +12,12 @@
 TcpReceiver::TcpReceiver(QObject* parent)
     : QObject(parent),
       server_(new QTcpServer(this)),
-      client_(nullptr)
+      client_(nullptr),
+      receivedFrameCount_(0),
+      droppedFrameCount_(0),
+      crcErrorCount_(0),
+      resyncCount_(0)
 {
-    qRegisterMetaType<agv_protocol::AgvPacket>("agv_protocol::AgvPacket");
-
     connect(server_, &QTcpServer::newConnection, this, &TcpReceiver::onNewConnection);
 }
 
@@ -45,6 +47,26 @@ void TcpReceiver::stopListen()
     buffer_.clear();
 }
 
+qulonglong TcpReceiver::receivedFrameCount() const
+{
+    return receivedFrameCount_;
+}
+
+qulonglong TcpReceiver::droppedFrameCount() const
+{
+    return droppedFrameCount_;
+}
+
+qulonglong TcpReceiver::crcErrorCount() const
+{
+    return crcErrorCount_;
+}
+
+qulonglong TcpReceiver::resyncCount() const
+{
+    return resyncCount_;
+}
+
 void TcpReceiver::onNewConnection()
 {
     resetClient();
@@ -58,7 +80,9 @@ void TcpReceiver::onNewConnection()
     connect(client_, &QTcpSocket::disconnected, this, &TcpReceiver::onClientDisconnected);
     connect(client_, &QTcpSocket::errorOccurred, this, &TcpReceiver::onSocketError);
 
-    emit clientConnected(client_->peerAddress().toString());
+    const QString peer = client_->peerAddress().toString();
+    qInfo() << "tcp client connected:" << peer;
+    emit clientConnected(peer);
 }
 
 void TcpReceiver::onReadyRead()
@@ -74,6 +98,7 @@ void TcpReceiver::onReadyRead()
 void TcpReceiver::onClientDisconnected()
 {
     resetClient();
+    qInfo() << "tcp client disconnected";
     emit clientDisconnected();
 }
 
@@ -94,6 +119,7 @@ void TcpReceiver::parseBuffer()
         switch (state) {
         case ParseState::FindHead: {
             // 面试考点: TCP 是字节流, 可能出现粘包和半包, 必须先在缓存中定位协议头.
+            qulonglong skippedBytes = 0;
             while (buffer_.size() >= 2) {
                 if (byteAt(buffer_, 0) == agv_protocol::kHeader1
                     && byteAt(buffer_, 1) == agv_protocol::kHeader2) {
@@ -102,6 +128,14 @@ void TcpReceiver::parseBuffer()
                 }
 
                 buffer_.remove(0, 1);
+                ++skippedBytes;
+            }
+
+            if (skippedBytes > 0) {
+                resyncCount_ += skippedBytes;
+                qWarning() << "tcp parser resync skipped bytes:" << skippedBytes
+                           << "total:" << resyncCount_;
+                emit statsChanged();
             }
 
             if (state != ParseState::CheckLength) {
@@ -117,6 +151,12 @@ void TcpReceiver::parseBuffer()
 
             const quint8 payloadLength = byteAt(buffer_, 3);
             if (payloadLength != agv_protocol::kPayloadLength) {
+                ++droppedFrameCount_;
+                ++resyncCount_;
+                qWarning() << "tcp parser invalid payload length:" << payloadLength
+                           << "dropped:" << droppedFrameCount_
+                           << "resync:" << resyncCount_;
+                emit statsChanged();
                 buffer_.remove(0, 2);
                 state = ParseState::FindHead;
                 break;
@@ -142,9 +182,19 @@ void TcpReceiver::parseBuffer()
                 // 面试考点: Qt::QueuedConnection 会把信号投递到目标线程事件队列, UI 忙碌时可能延迟处理.
                 // 面试考点: 这里先入线程安全队列, 信号只作为通知, 数据完整性由 SafeQueue 保护.
                 DataController::instance().pushPacket(packet);
+                ++receivedFrameCount_;
+                emit statsChanged();
                 emit packetReceived(packet);
                 buffer_.remove(0, packetSize);
             } else {
+                ++droppedFrameCount_;
+                ++crcErrorCount_;
+                ++resyncCount_;
+                qWarning() << "tcp parser crc error:"
+                           << "crc_errors:" << crcErrorCount_
+                           << "dropped:" << droppedFrameCount_
+                           << "resync:" << resyncCount_;
+                emit statsChanged();
                 buffer_.remove(0, 1);
             }
 

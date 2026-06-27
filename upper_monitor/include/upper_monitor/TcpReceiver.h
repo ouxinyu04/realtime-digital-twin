@@ -14,6 +14,10 @@ class QTcpSocket;
 
 class TcpReceiver : public QObject {
     Q_OBJECT
+    Q_PROPERTY(qulonglong receivedFrameCount READ receivedFrameCount NOTIFY statsChanged)
+    Q_PROPERTY(qulonglong droppedFrameCount READ droppedFrameCount NOTIFY statsChanged)
+    Q_PROPERTY(qulonglong crcErrorCount READ crcErrorCount NOTIFY statsChanged)
+    Q_PROPERTY(qulonglong resyncCount READ resyncCount NOTIFY statsChanged)
 
 public:
     explicit TcpReceiver(QObject* parent = nullptr);
@@ -21,12 +25,17 @@ public:
 
     bool startListen(quint16 port, const QHostAddress& address = QHostAddress::Any);
     void stopListen();
+    qulonglong receivedFrameCount() const;
+    qulonglong droppedFrameCount() const;
+    qulonglong crcErrorCount() const;
+    qulonglong resyncCount() const;
 
 signals:
     void packetReceived(const agv_protocol::AgvPacket& packet);
     void clientConnected(const QString& peer);
     void clientDisconnected();
     void errorOccurred(const QString& message);
+    void statsChanged();
 
 private slots:
     void onNewConnection();
@@ -48,8 +57,10 @@ private:
     QTcpServer* server_;
     QTcpSocket* client_;
     QByteArray buffer_;
+    qulonglong receivedFrameCount_;
+    qulonglong droppedFrameCount_;
+    qulonglong crcErrorCount_;
+    qulonglong resyncCount_;
 };
-
-Q_DECLARE_METATYPE(agv_protocol::AgvPacket)
 
 #endif // UPPER_MONITOR_TCP_RECEIVER_H
