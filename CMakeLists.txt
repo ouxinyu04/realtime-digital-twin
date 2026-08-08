@@ -12,6 +12,10 @@ option(BUILD_QT_CLIENT "Build the Qt digital twin client" ON)
 
 add_subdirectory(telemetry_core)
 
+if(UNIX AND NOT APPLE)
+    add_subdirectory(telemetry_server)
+endif()
+
 add_executable(robot_simulator
     mock_client/main.cpp
 )
