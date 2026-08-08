@@ -52,6 +52,7 @@ target_include_directories(upper_monitor
 
 target_link_libraries(upper_monitor
     PRIVATE
+        telemetry_core
         Qt6::Core
         Qt6::Gui
         Qt6::Network
@@ -222,6 +223,7 @@ if(BUILD_TESTING)
 
     target_link_libraries(tcp_receiver_tests
         PRIVATE
+            telemetry_core
             Qt6::Core
             Qt6::Network
             Qt6::Test

@@ -1,6 +1,8 @@
 #ifndef ROBOTIC_USER_INTERFACE_PROTOCOL_H
 #define ROBOTIC_USER_INTERFACE_PROTOCOL_H
 
+#include "telemetry_core/checksum.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -33,13 +35,7 @@ static_assert(sizeof(AgvPacket) == kPacketSize, "AgvPacket size mismatch");
 inline std::uint8_t calculate_crc8(const AgvPacket& packet)
 {
     const auto* bytes = reinterpret_cast<const std::uint8_t*>(&packet);
-    std::uint8_t crc = 0;
-
-    for (std::size_t i = 0; i < sizeof(AgvPacket) - 1; ++i) {
-        crc ^= bytes[i];
-    }
-
-    return crc;
+    return telemetry::xor_checksum(bytes, sizeof(AgvPacket) - 1);
 }
 
 inline AgvPacket make_packet(std::uint8_t device_id,
