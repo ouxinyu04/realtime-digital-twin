@@ -2,13 +2,17 @@
 
 ## Industrial System Type
 
-工业移动设备多源数据接入与可视化监视系统。
+机器人多模态系统的实时遥测监控与数字孪生可视化子系统。
 
 落地功能边界：
-- AGV/移动设备遥测通过 TCP 二进制流进入上位机。
-- 位置、电量、轮速等遥测映射为数字孪生显示状态。
+- 机器人本体或模拟数据源的遥测通过 TCP 二进制流进入上位机。
+- 空间位置、移动姿态、电量、轮速等遥测映射为数字孪生显示状态。
 - 相机帧通过 `VideoEncoder` 进行 H264/H265 结构级编码模拟，进入网络发送队列。
 - 视频链路只补全 Camera -> encode -> send queue，不包含播放、推流服务或控制闭环。
+- 当前版本是监控系统，不向机器人下发舵机、动作组或运动控制命令。
+
+面试表达建议：
+> 这个项目可以作为机器人多模态系统的上位机监控子系统。机器人端负责产生位置、电量、轮速、相机帧等数据，上位机负责接收 TCP 遥测流、完成粘包/半包处理和 CRC 校验，再把合法数据转换为状态模型，最终通过 Qt Quick 3D 实时显示机器人位置、朝向和运行状态。当前版本强调“远程观察与状态可视化”，不是闭环控制系统。
 
 ## Industrial Capability Tags
 
@@ -159,7 +163,8 @@ Default: `127.0.0.1:9000`, device_id = 1
 │   │   └── RobotScene.qml      # Qt Quick 3D scene (AGV model + camera)
 │   └── assets/models/          # CAD meshes (robot_body, mecanum_wheel)
 └── docs/
-    └── architecture.md         # Frozen architecture specification
+    ├── architecture.md         # Frozen architecture specification
+    └── 03-Qt状态模型与QML手把手教程.md # State model to QML walkthrough
 ```
 
 ## Acknowledgment

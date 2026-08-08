@@ -32,9 +32,9 @@ RobotScene.qml
 ```
 
 ## Industrial System Abstraction
-- System type: industrial mobile-device telemetry and media ingestion monitor.
-- Primary field function: receive device telemetry, maintain observable state, and prepare encoded camera data for network transport.
-- Boundary: visualization and data transport preparation only; no command/control loop and no playback subsystem.
+- System type: real-time telemetry monitor and digital-twin visualization subsystem for a robot multimodal system.
+- Primary field function: receive robot telemetry, maintain observable state, visualize position/motion/battery/wheel status, and prepare encoded camera data for network transport.
+- Boundary: remote observation and data transport preparation only; no command/control loop, no servo action-group dispatch, and no playback subsystem.
 
 ## Extended Multimedia Data Flow
 ```text
