@@ -12,26 +12,26 @@ option(BUILD_QT_CLIENT "Build the Qt digital twin client" ON)
 
 add_subdirectory(telemetry_core)
 
-add_executable(agv_mock_client
+add_executable(robot_simulator
     mock_client/main.cpp
 )
 
-target_include_directories(agv_mock_client
+target_include_directories(robot_simulator
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-target_link_libraries(agv_mock_client
+target_link_libraries(robot_simulator
     PRIVATE
         telemetry_core
 )
 
 if(MSVC)
-    target_compile_options(agv_mock_client PRIVATE /utf-8)
+    target_compile_options(robot_simulator PRIVATE /utf-8)
 endif()
 
 if(WIN32)
-    target_link_libraries(agv_mock_client PRIVATE ws2_32)
+    target_link_libraries(robot_simulator PRIVATE ws2_32)
 endif()
 
 if(BUILD_QT_CLIENT)

@@ -1,12 +1,14 @@
-#include "protocol.h"
+#include "telemetry_core/wire_protocol.h"
 
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <csignal>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -22,6 +24,13 @@
 #endif
 
 namespace {
+
+volatile std::sig_atomic_t g_stop_requested = 0;
+
+void handle_stop_signal(int)
+{
+    g_stop_requested = 1;
+}
 
 constexpr const char* kDefaultHost = "127.0.0.1";
 constexpr std::uint16_t kDefaultPort = 9000;
@@ -180,59 +189,95 @@ SendMode parse_send_mode(const char* text)
     throw std::invalid_argument("send mode must be normal, sticky, half, error, or mixed");
 }
 
-agv_protocol::AgvPacket make_mock_packet(std::uint8_t device_id, float t)
+std::uint64_t current_timestamp_ms()
 {
-    const float pos_x = std::cos(t) * 10.0F;
-    const float pos_y = std::sin(t) * 10.0F;
-    const float yaw = std::fmod(t * 30.0F, 360.0F);
-    const float battery = 80.0F + std::sin(t * 0.2F) * 10.0F;
+    const auto now =
+        std::chrono::system_clock::now().time_since_epoch();
+
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            now).count());
+}
+
+telemetry::TelemetryData make_mock_telemetry(
+    std::uint8_t device_id,
+    std::uint32_t sequence,
+    std::uint64_t timestamp_ms,
+    float t)
+{
+    telemetry::TelemetryData data{};
+    data.robot_id = device_id;
+    data.sequence = sequence;
+    data.timestamp_ms = timestamp_ms;
+    data.x = std::cos(t) * 10.0F;
+    data.y = std::sin(t) * 10.0F;
+    data.heading_degrees =
+        std::fmod(t * 30.0F, 360.0F);
+    data.battery_percent =
+        80.0F + std::sin(t * 0.2F) * 10.0F;
+    data.status = telemetry::RobotStatus::Running;
+
     const float vx = -std::sin(t) * 10.0F;
     const float vy = std::cos(t) * 10.0F;
-    const float omega = 30.0F * 3.1415926F / 180.0F;
-    const float rotationTerm = (kHalfLengthMeters + kHalfWidthMeters) * omega;
-    // 面试考点: 麦克纳姆轮逆运动学把底盘速度映射到四个轮子的角速度.
-    float wheel_speeds[agv_protocol::kWheelCount] = {
-        (vx - vy - rotationTerm) / kWheelRadiusMeters,
-        (vx + vy + rotationTerm) / kWheelRadiusMeters,
-        (vx + vy - rotationTerm) / kWheelRadiusMeters,
-        (vx - vy + rotationTerm) / kWheelRadiusMeters
+    const float omega =
+        30.0F * 3.1415926F / 180.0F;
+
+    const float rotation_term =
+        (kHalfLengthMeters + kHalfWidthMeters) * omega;
+
+    data.wheel_speeds = {
+        (vx - vy - rotation_term) / kWheelRadiusMeters,
+        (vx + vy + rotation_term) / kWheelRadiusMeters,
+        (vx + vy - rotation_term) / kWheelRadiusMeters,
+        (vx - vy + rotation_term) / kWheelRadiusMeters
     };
 
-    return agv_protocol::make_packet(device_id, pos_x, pos_y, yaw, battery, wheel_speeds);
+    return data;
 }
 
-void send_half_packet(TcpClient& client, const agv_protocol::AgvPacket& packet)
+void send_half_frame(
+    TcpClient& client,
+    const std::vector<std::uint8_t>& frame)
 {
-    constexpr std::size_t kFirstPartSize = agv_protocol::kPacketSize / 2;
-    const auto* bytes = reinterpret_cast<const char*>(&packet);
-    client.send_all(bytes, kFirstPartSize);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    client.send_all(bytes + kFirstPartSize, agv_protocol::kPacketSize - kFirstPartSize);
+    const std::size_t first_part_size = frame.size() / 2;
+
+    client.send_all(frame.data(), first_part_size);
+    std::this_thread::sleep_for(
+        std::chrono::milliseconds(10));
+
+    client.send_all(frame.data() + first_part_size,
+                    frame.size() - first_part_size);
 }
 
-void send_error_packet(TcpClient& client, agv_protocol::AgvPacket packet)
+void send_error_frame(
+    TcpClient& client,
+    std::vector<std::uint8_t> frame)
 {
-    packet.crc8 ^= 0xFF;
-    client.send_all(&packet, sizeof(packet));
+    frame.back() ^= 0xFFU;
+    client.send_all(frame.data(), frame.size());
 }
 
-void send_packet_by_mode(TcpClient& client,
-                         const agv_protocol::AgvPacket& packet,
-                         const agv_protocol::AgvPacket& nextPacket,
-                         SendMode mode,
-                         std::uint64_t sequence)
+std::uint32_t send_frame_by_mode(
+    TcpClient& client,
+    const std::vector<std::uint8_t>& frame,
+    const std::vector<std::uint8_t>& next_frame,
+    SendMode mode,
+    std::uint32_t sequence)
 {
     if (mode == SendMode::Mixed) {
-        switch (sequence % 4) {
+        switch (sequence % 4U) {
         case 0:
             mode = SendMode::Sticky;
             break;
+
         case 1:
             mode = SendMode::Half;
             break;
+
         case 2:
             mode = SendMode::Error;
             break;
+
         default:
             mode = SendMode::Normal;
             break;
@@ -241,21 +286,27 @@ void send_packet_by_mode(TcpClient& client,
 
     switch (mode) {
     case SendMode::Normal:
-        client.send_all(&packet, sizeof(packet));
-        break;
+        client.send_all(frame.data(), frame.size());
+        return 1;
+
     case SendMode::Sticky:
-        client.send_all(&packet, sizeof(packet));
-        client.send_all(&nextPacket, sizeof(nextPacket));
-        break;
+        client.send_all(frame.data(), frame.size());
+        client.send_all(next_frame.data(), next_frame.size());
+        return 2;
+
     case SendMode::Half:
-        send_half_packet(client, packet);
-        break;
+        send_half_frame(client, frame);
+        return 1;
+
     case SendMode::Error:
-        send_error_packet(client, packet);
-        break;
+        send_error_frame(client, frame);
+        return 1;
+
     case SendMode::Mixed:
         break;
     }
+
+    throw std::logic_error("unreachable send mode");
 }
 
 } // namespace
@@ -263,6 +314,9 @@ void send_packet_by_mode(TcpClient& client,
 int main(int argc, char* argv[])
 {
     try {
+        std::signal(SIGINT, handle_stop_signal);
+        std::signal(SIGTERM, handle_stop_signal);
+
         const std::string host = argc > 1 ? argv[1] : kDefaultHost;
         const std::uint16_t port = argc > 2 ? parse_port(argv[2]) : kDefaultPort;
         const std::uint8_t device_id = argc > 3 ? parse_device_id(argv[3]) : kDefaultDeviceId;
@@ -274,18 +328,45 @@ int main(int argc, char* argv[])
         std::cout << "Mock client connected to " << host << ':' << port << '\n';
 
         float t = 0.0F;
-        std::uint64_t sequence = 0;
-        while (true) {
+        std::uint32_t sequence = 0;
+        while (!g_stop_requested) {
             // 面试考点: 麦克纳姆轮逆运动学把底盘速度(vx, vy, omega)映射到四个轮子的角速度.
             // 面试考点: 这里保持数据生成在 C++ 侧完成, QML 只绑定最终属性, 避免把业务数据逻辑放进界面层.
-            const auto packet = make_mock_packet(device_id, t);
-            const auto nextPacket = make_mock_packet(device_id, t + 0.025F);
-            send_packet_by_mode(client, packet, nextPacket, sendMode, sequence);
+            const std::uint64_t timestamp_ms =
+    current_timestamp_ms();
 
-            std::this_thread::sleep_for(std::chrono::milliseconds(kLoopIntervalMs));
-            t += 0.05F;
-            ++sequence;
+const telemetry::TelemetryData data =
+    make_mock_telemetry(device_id,
+                        sequence,
+                        timestamp_ms,
+                        t);
+
+const telemetry::TelemetryData next_data =
+    make_mock_telemetry(device_id,
+                        sequence + 1U,
+                        timestamp_ms + kLoopIntervalMs,
+                        t + 0.05F);
+
+const std::vector<std::uint8_t> frame =
+    telemetry::encode_v2(data);
+
+const std::vector<std::uint8_t> next_frame =
+    telemetry::encode_v2(next_data);
+
+const std::uint32_t sent_frame_count =
+    send_frame_by_mode(client,
+                       frame,
+                       next_frame,
+                       sendMode,
+                       sequence);
+
+std::this_thread::sleep_for(
+    std::chrono::milliseconds(kLoopIntervalMs));
+
+sequence += sent_frame_count;
+t += 0.05F * static_cast<float>(sent_frame_count);
         }
+        std::cout << "Robot simulator stopped\n";
     } catch (const std::exception& ex) {
         std::cerr << "Mock client error: " << ex.what() << '\n';
         return 1;
