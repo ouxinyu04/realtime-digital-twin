@@ -3,6 +3,7 @@
 #include "telemetry_core/stream_parser.h"
 
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -65,6 +66,12 @@ private:
 struct ClientConnection {
     UniqueFd socket_fd;
     telemetry::StreamParser parser;
+    std::optional<std::uint8_t> robot_id;
+};
+
+struct RobotState {
+    telemetry::TelemetryData telemetry;
+    bool online{false};
 };
 
 
@@ -82,7 +89,7 @@ private:
     void handle_client_event(int client_fd, std::uint32_t events);
     void receive_client_data(int client_fd);
 
-    std::unordered_map<std::uint8_t, telemetry::TelemetryData> latest_states_;
+    std::unordered_map<std::uint8_t, RobotState> latest_states_;
     std::unordered_map<int, ClientConnection> clients_;
     std::uint16_t port_;
     UniqueFd epoll_fd_;

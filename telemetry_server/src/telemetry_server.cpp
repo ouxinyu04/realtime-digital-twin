@@ -194,7 +194,7 @@ void TelemetryServer::accept_clients() {
 
         clients_.emplace(
             client_fd,
-            ClientConnection{std::move(client_socket), {}});
+            ClientConnection{std::move(client_socket), {}, std::nullopt});
 
         std::cout << "Client connected: "
                   << (address != nullptr ? address : "unknown")
@@ -242,7 +242,36 @@ void TelemetryServer::receive_client_data(int client_fd) {
                 }
 
                 const auto& data = result.telemetry;
-                latest_states_[data.robot_id] = data;
+
+                if (!client->second.robot_id.has_value()) {
+                    const auto state = latest_states_.find(data.robot_id);
+                    if (state != latest_states_.end() &&
+                        state->second.online) {
+                        std::cerr << "Rejected duplicate robot "
+                                  << static_cast<int>(data.robot_id)
+                                  << ", fd=" << client_fd << '\n';
+                        close_client(client_fd);
+                        return;
+                    }
+
+                    client->second.robot_id = data.robot_id;
+                    std::cout << "Robot "
+                              << static_cast<int>(data.robot_id)
+                              << " online" << std::endl;
+                } else if (client->second.robot_id.value() !=
+                           data.robot_id) {
+                    std::cerr << "Rejected robot ID change: fd="
+                              << client_fd << ", expected="
+                              << static_cast<int>(
+                                     client->second.robot_id.value())
+                              << ", received="
+                              << static_cast<int>(data.robot_id)
+                              << '\n';
+                    close_client(client_fd);
+                    return;
+                }
+
+                latest_states_[data.robot_id] = RobotState{data, true};
 
                 std::cout << "Robot " << static_cast<int>(data.robot_id)
                           << " sequence=" << data.sequence
@@ -250,7 +279,7 @@ void TelemetryServer::receive_client_data(int client_fd) {
                           << ", " << data.y << ')'
                           << " battery=" << data.battery_percent
                           << " status=" << static_cast<int>(data.status)
-                          << '\n';
+                          << std::endl;
             }
             continue;
         }
@@ -289,6 +318,18 @@ void TelemetryServer::close_client(int client_fd) {
         std::cerr << "epoll_ctl delete failed for fd "
                   << client_fd << ": "
                   << std::strerror(errno) << '\n';
+    }
+
+    if (client->second.robot_id.has_value()) {
+        const std::uint8_t robot_id = client->second.robot_id.value();
+        const auto state = latest_states_.find(robot_id);
+        if (state != latest_states_.end()) {
+            state->second.online = false;
+        }
+
+        std::cout << "Robot "
+                  << static_cast<int>(robot_id)
+                  << " offline" << std::endl;
     }
 
     clients_.erase(client);
