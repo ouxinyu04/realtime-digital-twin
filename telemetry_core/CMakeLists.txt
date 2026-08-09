@@ -1,5 +1,7 @@
 add_library(telemetry_core STATIC
     src/checksum.cpp
+    src/server_protocol.cpp
+    src/server_stream_parser.cpp
     src/stream_parser.cpp
     src/wire_protocol.cpp
 )
@@ -21,6 +23,7 @@ if(BUILD_TESTING)
     find_package(GTest REQUIRED)
 
     add_executable(telemetry_core_tests
+        tests/ServerProtocolTests.cpp
         tests/StreamParserTests.cpp
         tests/WireProtocolTests.cpp
     )

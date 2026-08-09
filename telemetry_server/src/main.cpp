@@ -23,16 +23,23 @@ std::uint16_t parse_port(const char* text) {
 
 int main(int argc, char* argv[]) {
     try {
-        if (argc > 2) {
-            std::cerr << "Usage: telemetry_server [port]\n";
+        if (argc > 3) {
+            std::cerr << "Usage: telemetry_server [robot_port] [viewer_port]\n";
             return 1;
         }
 
-        const std::uint16_t port =
-            argc == 2 ? parse_port(argv[1]) : 9100;
+        const std::uint16_t robot_port =
+            argc >= 2 ? parse_port(argv[1]) : 9100;
+        const std::uint16_t viewer_port =
+            argc >= 3 ? parse_port(argv[2]) : 9200;
+
+        if (robot_port == viewer_port) {
+            throw std::invalid_argument(
+                "robot and viewer ports must be different");
+        }
 
         telemetry_server::install_signal_handlers();
-        telemetry_server::TelemetryServer server(port);
+        telemetry_server::TelemetryServer server(robot_port, viewer_port);
         server.run();
     } catch (const std::exception& error) {
         std::cerr << "Telemetry server error: "

@@ -1,11 +1,13 @@
 #pragma once
 
+#include "telemetry_core/server_protocol.h"
 #include "telemetry_core/stream_parser.h"
 
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include <unistd.h>
 
@@ -74,26 +76,42 @@ struct RobotState {
     bool online{false};
 };
 
+struct ViewerConnection {
+    UniqueFd socket_fd;
+    std::vector<std::uint8_t> send_buffer;
+    std::size_t bytes_sent{0};
+};
 
 class TelemetryServer {
 public:
-    explicit TelemetryServer(std::uint16_t port);
+    TelemetryServer(std::uint16_t robot_port,
+                    std::uint16_t viewer_port);
 
     void run();
 
 private:
     void accept_clients();
+    void accept_viewer();
     void close_client(int client_fd);
-    void create_listen_socket();
+    void close_viewer();
     void create_epoll();
+    UniqueFd create_listen_socket(std::uint16_t port);
+    void enqueue_viewer_message(const std::vector<std::uint8_t>& message);
+    void flush_viewer();
     void handle_client_event(int client_fd, std::uint32_t events);
+    void handle_viewer_event(std::uint32_t events);
     void receive_client_data(int client_fd);
+    void receive_viewer_data();
+    bool update_viewer_events(bool enable_write);
 
     std::unordered_map<std::uint8_t, RobotState> latest_states_;
     std::unordered_map<int, ClientConnection> clients_;
-    std::uint16_t port_;
+    std::optional<ViewerConnection> viewer_;
+    std::uint16_t robot_port_;
+    std::uint16_t viewer_port_;
     UniqueFd epoll_fd_;
     UniqueFd listen_fd_;
+    UniqueFd viewer_listen_fd_;
 };
 
 }  // namespace telemetry_server

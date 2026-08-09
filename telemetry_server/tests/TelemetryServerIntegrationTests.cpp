@@ -1,3 +1,4 @@
+#include "telemetry_core/server_stream_parser.h"
 #include "telemetry_core/wire_protocol.h"
 
 #include <gtest/gtest.h>
@@ -107,7 +108,7 @@ std::uint16_t reserve_port() {
 }
 
 UniqueFd connect_to_server(std::uint16_t port) {
-    for (int attempt = 0; attempt < 100; ++attempt) {
+    for (int attempt = 0; attempt < 300; ++attempt) {
         UniqueFd socket_fd(
             ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
         if (socket_fd.get() < 0) {
@@ -172,6 +173,41 @@ void send_frame(int socket_fd,
     send_bytes(socket_fd, frame.data(), frame.size());
 }
 
+std::vector<telemetry::ServerDecodeResult> receive_messages(
+    int socket_fd,
+    telemetry::ServerStreamParser& parser,
+    std::size_t expected_count) {
+    std::vector<telemetry::ServerDecodeResult> messages;
+    std::array<std::uint8_t, 4096> buffer{};
+
+    for (int attempt = 0;
+         attempt < 200 && messages.size() < expected_count;
+         ++attempt) {
+        pollfd descriptor{};
+        descriptor.fd = socket_fd;
+        descriptor.events = POLLIN;
+        const int ready = ::poll(&descriptor, 1, 10);
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        if (ready <= 0) {
+            continue;
+        }
+
+        const ssize_t received =
+            ::recv(socket_fd, buffer.data(), buffer.size(), 0);
+        if (received <= 0) {
+            break;
+        }
+
+        auto decoded = parser.push(
+            buffer.data(), static_cast<std::size_t>(received));
+        messages.insert(messages.end(), decoded.begin(), decoded.end());
+    }
+
+    return messages;
+}
+
 bool wait_for_peer_close(int socket_fd) {
     pollfd descriptor{};
     descriptor.fd = socket_fd;
@@ -213,8 +249,10 @@ bool can_bind_port(std::uint16_t port) {
 
 class ServerProcess {
 public:
-    explicit ServerProcess(std::uint16_t port)
-        : port_(port) {
+    ServerProcess(std::uint16_t robot_port,
+                  std::uint16_t viewer_port)
+        : robot_port_(robot_port),
+          viewer_port_(viewer_port) {
         int output_pipe[2]{};
         if (::pipe2(output_pipe, O_CLOEXEC) < 0) {
             throw std::runtime_error("pipe2 failed");
@@ -240,10 +278,14 @@ public:
                 _exit(126);
             }
 
-            const std::string port_text = std::to_string(port_);
+            const std::string robot_port_text =
+                std::to_string(robot_port_);
+            const std::string viewer_port_text =
+                std::to_string(viewer_port_);
             ::execl(TELEMETRY_SERVER_PATH,
                     TELEMETRY_SERVER_PATH,
-                    port_text.c_str(),
+                    robot_port_text.c_str(),
+                    viewer_port_text.c_str(),
                     static_cast<char*>(nullptr));
             _exit(127);
         }
@@ -300,7 +342,8 @@ private:
         }
     }
 
-    std::uint16_t port_;
+    std::uint16_t robot_port_;
+    std::uint16_t viewer_port_;
     pid_t pid_{-1};
     int exit_status_{-1};
     UniqueFd output_fd_;
@@ -310,7 +353,11 @@ private:
 TEST(TelemetryServerIntegrationTest,
      ManagesThreeRobotsAndClosesClientsOnShutdown) {
     const std::uint16_t port = reserve_port();
-    ServerProcess server(port);
+    std::uint16_t viewer_port = reserve_port();
+    while (viewer_port == port) {
+        viewer_port = reserve_port();
+    }
+    ServerProcess server(port, viewer_port);
 
     auto robot1 = connect_to_server(port);
     auto robot2 = connect_to_server(port);
@@ -362,6 +409,89 @@ TEST(TelemetryServerIntegrationTest,
     EXPECT_TRUE(wait_for_peer_close(robot2.get()));
     EXPECT_TRUE(wait_for_peer_close(robot3.get()));
     EXPECT_TRUE(can_bind_port(port));
+    EXPECT_TRUE(can_bind_port(viewer_port));
+}
+
+TEST(TelemetryServerIntegrationTest,
+     ForwardsSnapshotUpdatesAndOfflineEventsToSingleViewer) {
+    const std::uint16_t robot_port = reserve_port();
+    std::uint16_t viewer_port = reserve_port();
+    while (viewer_port == robot_port) {
+        viewer_port = reserve_port();
+    }
+    ServerProcess server(robot_port, viewer_port);
+
+    auto robot1 = connect_to_server(robot_port);
+    auto robot2 = connect_to_server(robot_port);
+    auto robot3 = connect_to_server(robot_port);
+    send_frame(robot1.get(), 1, 100);
+    send_frame(robot2.get(), 2, 200);
+    send_frame(robot3.get(), 3, 300);
+    ASSERT_TRUE(server.wait_for_log("Robot 1 sequence=100"));
+    ASSERT_TRUE(server.wait_for_log("Robot 2 sequence=200"));
+    ASSERT_TRUE(server.wait_for_log("Robot 3 sequence=300"));
+
+    auto viewer = connect_to_server(viewer_port);
+    telemetry::ServerStreamParser parser;
+    const auto snapshot = receive_messages(viewer.get(), parser, 6);
+    ASSERT_EQ(snapshot.size(), 6U);
+
+    std::array<bool, 4> online{};
+    std::array<std::uint32_t, 4> sequences{};
+    for (const auto& result : snapshot) {
+        ASSERT_TRUE(result.ok());
+        const std::uint8_t robot_id = result.message.robot_id;
+        ASSERT_GE(robot_id, 1U);
+        ASSERT_LE(robot_id, 3U);
+        if (result.message.type ==
+            telemetry::ServerMessageType::RobotOnline) {
+            online[robot_id] = true;
+        } else if (result.message.type ==
+                   telemetry::ServerMessageType::TelemetryUpdate) {
+            sequences[robot_id] = result.message.telemetry.sequence;
+        }
+    }
+    EXPECT_TRUE(online[1]);
+    EXPECT_TRUE(online[2]);
+    EXPECT_TRUE(online[3]);
+    EXPECT_EQ(sequences[1], 100U);
+    EXPECT_EQ(sequences[2], 200U);
+    EXPECT_EQ(sequences[3], 300U);
+
+    auto additional_viewer = connect_to_server(viewer_port);
+    EXPECT_TRUE(wait_for_peer_close(additional_viewer.get()));
+
+    send_frame(robot1.get(), 1, 101);
+    const auto update = receive_messages(viewer.get(), parser, 1);
+    ASSERT_EQ(update.size(), 1U);
+    EXPECT_EQ(update[0].message.type,
+              telemetry::ServerMessageType::TelemetryUpdate);
+    EXPECT_EQ(update[0].message.telemetry.robot_id, 1U);
+    EXPECT_EQ(update[0].message.telemetry.sequence, 101U);
+
+    robot2.reset();
+    const auto offline = receive_messages(viewer.get(), parser, 1);
+    ASSERT_EQ(offline.size(), 1U);
+    EXPECT_EQ(offline[0].message.type,
+              telemetry::ServerMessageType::RobotOffline);
+    EXPECT_EQ(offline[0].message.robot_id, 2U);
+
+    send_frame(robot3.get(), 3, 301);
+    const auto continuing_update = receive_messages(viewer.get(), parser, 1);
+    ASSERT_EQ(continuing_update.size(), 1U);
+    EXPECT_EQ(continuing_update[0].message.type,
+              telemetry::ServerMessageType::TelemetryUpdate);
+    EXPECT_EQ(continuing_update[0].message.telemetry.robot_id, 3U);
+    EXPECT_EQ(continuing_update[0].message.telemetry.sequence, 301U);
+
+    const int status = server.stop();
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    EXPECT_TRUE(wait_for_peer_close(robot1.get()));
+    EXPECT_TRUE(wait_for_peer_close(robot3.get()));
+    EXPECT_TRUE(wait_for_peer_close(viewer.get()));
+    EXPECT_TRUE(can_bind_port(robot_port));
+    EXPECT_TRUE(can_bind_port(viewer_port));
 }
 
 }  // namespace
