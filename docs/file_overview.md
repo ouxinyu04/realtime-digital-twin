@@ -1,46 +1,32 @@
-# File Overview
+# 最终目录结构
 
-## Final Responsibility Summary
-- System type: visualization-only digital twin.
-- Control loop: not present.
-- networking: `upper_monitor/src/TcpReceiver.cpp`
-- parsing: `upper_monitor/src/TcpReceiver.cpp`
-- packet queue: `upper_monitor/src/DataController.cpp` and `upper_monitor/include/upper_monitor/SafeQueue.h`
-- state modeling: `upper_monitor/src/TelemetryViewModel.cpp`
-- rendering: `upper_monitor/qml/RobotScene.qml`
-- test telemetry generation: `mock_client/main.cpp`
+| 路径 | 职责 |
+|---|---|
+| `telemetry_core/include/telemetry_core/telemetry_data.h` | 跨平台遥测数据模型 |
+| `telemetry_core/*/wire_protocol.*` | 机器人上行 V1/V2 编解码 |
+| `telemetry_core/*/stream_parser.*` | 上行半包、粘包与重同步 |
+| `telemetry_core/*/server_protocol.*` | viewer V1 消息编解码 |
+| `telemetry_core/*/server_stream_parser.*` | viewer TCP 流解析 |
+| `telemetry_core/tests/` | 协议和解析器 GoogleTest |
+| `telemetry_server/include/` | RAII fd、连接与机器人状态结构 |
+| `telemetry_server/src/` | 单线程 epoll 服务端与入口 |
+| `telemetry_server/tests/` | 真实子进程/TCP 集成测试 |
+| `mock_client/main.cpp` | V2 模拟器及 normal/half/sticky/error/mixed 模式 |
+| `upper_monitor/*/ViewerClient.*` | Qt 主动连接、重连和消息分发 |
+| `upper_monitor/*/RobotListModel.*` | 按 robot_id 管理状态 |
+| `upper_monitor/qml/RobotScene.qml` | Quick 3D 场景与 Repeater3D |
+| `upper_monitor/qml/RobotEntity.qml` | 单机器人 3D 委托 |
+| `upper_monitor/tests/Stage10Tests.cpp` | Qt 网络与模型测试 |
+| `config/upper_monitor.json` | viewerHost、viewerPort 和遗留配置 |
+| `docs/` | 架构、协议、交付与简历材料 |
 
-## Major Folder Responsibilities
-- `docs`: architecture, task status, finalization notes, maintenance memory.
-- `include`: shared protocol definitions.
-- `mock_client`: pure C++ telemetry simulator.
-- `upper_monitor`: Qt upper-monitor application.
-- `upper_monitor/include/upper_monitor`: application class interfaces.
-- `upper_monitor/src`: application implementations.
-- `upper_monitor/qml`: QtQuick 3D rendering layer.
-- `assets/models`: runtime mesh assets.
+## 运行目标
 
-## Phase 1-2
-- `include/protocol.h`: AGV binary packet definition, payload length constants, CRC8 helper, packet factory.
-- `mock_client/main.cpp`: Pure C++ TCP client, sends simulated AGV packets every 50ms.
-- `CMakeLists.txt`: Root CMake entry, builds Mock Client and Upper Monitor.
+| CMake 目标 | 平台 | 作用 |
+|---|---|---|
+| `telemetry_core` | 跨平台 | 纯 C++17 静态库 |
+| `telemetry_server` | Linux | 机器人接入与 viewer 转发 |
+| `robot_simulator` | 跨平台 | 机器人遥测模拟 |
+| `upper_monitor` | Windows/Qt | 三机器人数字孪生客户端 |
 
-## Phase 3
-- `upper_monitor/CMakeLists.txt`: Qt6 Core/Network target definition.
-- `upper_monitor/include/upper_monitor/TcpReceiver.h`: QTcpServer/QTcpSocket receiver interface and packet signals.
-- `upper_monitor/src/TcpReceiver.cpp`: TCP byte-stream buffer, packet state machine, CRC validation.
-- `upper_monitor/src/main.cpp`: Console entry for current Upper Monitor network verification.
-
-## Phase 4
-- `upper_monitor/include/upper_monitor/SafeQueue.h`: Thread-safe queue template using std::queue, std::mutex, std::condition_variable.
-- `upper_monitor/include/upper_monitor/DataController.h`: Singleton interface for shared AGV packet queue.
-- `upper_monitor/src/DataController.cpp`: DataController singleton and queue operations.
-
-## Phase 5
-- `upper_monitor/include/upper_monitor/TelemetryViewModel.h`: Q_PROPERTY backend for QtQuick telemetry binding.
-- `upper_monitor/src/TelemetryViewModel.cpp`: Queue draining, coordinate conversion, yaw binding, wheel rotation integration.
-- `upper_monitor/qml/RobotScene.qml`: QtQuick 3D scene, robot root node, `.mesh` body and wheel model placement.
-- `upper_monitor/UpperMonitorModels.qrc`: QRC mapping for large `.mesh` resources under `:/UpperMonitor/qml/assets/models/`.
-- `assets/models/robot_body.mesh`: Balsam-processed robot chassis mesh.
-- `assets/models/mecanum_wheel.mesh`: Balsam-processed wheel mesh instanced four times by the digital twin scene.
-- `docs/session_memory_capsule.md`: New-session memory capsule for Phase 5 debugging context.
+`include/protocol.h`、`TcpReceiver`、`SafeQueue` 和 `TelemetryViewModel` 属于旧 Qt 直连兼容代码，不是最终 viewer 主链路。
