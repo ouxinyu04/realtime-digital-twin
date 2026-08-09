@@ -1,18 +1,36 @@
 #include "upper_monitor/ViewerClient.h"
 
+#include <QNetworkProxy>
+
 ViewerClient::ViewerClient(QObject* parent) : QObject(parent) {
-    connect(&socket_, &QTcpSocket::connected, this, &ViewerClient::connectedChanged);
-    connect(&socket_, &QTcpSocket::disconnected, this, [this] { resetParser(); emit connectedChanged(); });
+    socket_.setProxy(QNetworkProxy::NoProxy);
+    reconnectTimer_.setInterval(1000);
+    reconnectTimer_.setSingleShot(true);
+    connect(&reconnectTimer_, &QTimer::timeout, this, [this] {
+        socket_.connectToHost(host_, port_);
+    });
+    connect(&socket_, &QTcpSocket::connected, this, [this] {
+        reconnectTimer_.stop(); emit connectedChanged();
+    });
+    connect(&socket_, &QTcpSocket::disconnected, this, [this] {
+        resetParser(); emit connectedChanged(); scheduleReconnect();
+    });
     connect(&socket_, &QTcpSocket::readyRead, this, &ViewerClient::readMessages);
     connect(&socket_, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
-        emit errorOccurred(socket_.errorString());
+        emit errorOccurred(socket_.errorString()); scheduleReconnect();
     });
+}
+
+ViewerClient::~ViewerClient() {
+    QObject::disconnect(&socket_, nullptr, this, nullptr);
+    reconnectTimer_.stop();
+    socket_.abort();
 }
 
 bool ViewerClient::connected() const { return socket_.state() == QAbstractSocket::ConnectedState; }
 
 void ViewerClient::connectToServer(const QString& host, quint16 port) {
-    parser_.reset(); socket_.connectToHost(host, port);
+    host_ = host; port_ = port; parser_.reset(); socket_.connectToHost(host_, port_);
 }
 
 void ViewerClient::readMessages() {
@@ -29,3 +47,8 @@ void ViewerClient::readMessages() {
 }
 
 void ViewerClient::resetParser() { parser_.reset(); }
+
+void ViewerClient::scheduleReconnect() {
+    if (!host_.isEmpty() && port_ != 0 && !reconnectTimer_.isActive())
+        reconnectTimer_.start();
+}

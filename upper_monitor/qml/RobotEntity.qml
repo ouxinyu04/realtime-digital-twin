@@ -13,6 +13,15 @@ Node {
     required property real wheelRl
     required property real wheelRr
 
+    function wheelX(index) { return index < 2 ? 115.93 : -115.93 }
+    function wheelZ(index) { return index % 2 === 0 ? -155.11 : 155.11 }
+    function wheelSpeed(index) {
+        if (index === 0) return wheelFl
+        if (index === 1) return wheelFr
+        if (index === 2) return wheelRl
+        return wheelRr
+    }
+
     objectName: "robot-" + robotId
     visible: online
     position: Qt.vector3d(sceneX, 0, sceneZ)
@@ -26,16 +35,11 @@ Node {
     }
 
     Repeater3D {
-        model: [
-            { px: 115.93, pz: -155.11, speed: root.wheelFl },
-            { px: 115.93, pz: 155.11, speed: root.wheelFr },
-            { px: -115.93, pz: -155.11, speed: root.wheelRl },
-            { px: -115.93, pz: 155.11, speed: root.wheelRr }
-        ]
+        model: 4
         delegate: Node {
-            required property var modelData
-            position: Qt.vector3d(modelData.px, -108.58, modelData.pz)
-            eulerRotation.x: modelData.speed * 10
+            required property int index
+            position: Qt.vector3d(root.wheelX(index), -108.58, root.wheelZ(index))
+            eulerRotation.x: root.wheelSpeed(index) * 10
             Model {
                 source: "qrc:/UpperMonitor/qml/assets/models/mecanum_wheel.mesh"
                 position: Qt.vector3d(-0.005, 30.26, -1.955)

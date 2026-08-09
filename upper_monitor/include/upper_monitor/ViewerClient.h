@@ -4,12 +4,14 @@
 #include "telemetry_core/server_stream_parser.h"
 #include <QObject>
 #include <QTcpSocket>
+#include <QTimer>
 
 class ViewerClient : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
 public:
     explicit ViewerClient(QObject* parent = nullptr);
+    ~ViewerClient() override;
     bool connected() const;
     void connectToServer(const QString& host, quint16 port);
 
@@ -25,8 +27,12 @@ private slots:
     void resetParser();
 
 private:
+    void scheduleReconnect();
     QTcpSocket socket_;
+    QTimer reconnectTimer_;
     telemetry::ServerStreamParser parser_;
+    QString host_;
+    quint16 port_{0};
 };
 
 #endif

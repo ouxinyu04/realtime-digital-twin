@@ -71,6 +71,8 @@ int main(int argc, char* argv[])
                      [&viewerClient, &robotModel]() {
         if (!viewerClient.connected()) robotModel.setAllOffline();
     });
+    viewerClient.connectToServer(config.viewerHost, config.viewerPort);
+    qInfo() << "upper monitor connecting to" << config.viewerHost << ":" << config.viewerPort;
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("telemetry", &telemetry);
@@ -88,8 +90,6 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    viewerClient.connectToServer(config.viewerHost, config.viewerPort);
-    qInfo() << "upper monitor connecting to" << config.viewerHost << ":" << config.viewerPort;
     const int exitCode = app.exec();
     Logger::shutdown();
     return exitCode;

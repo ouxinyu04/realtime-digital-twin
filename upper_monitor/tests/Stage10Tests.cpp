@@ -29,6 +29,18 @@ private:
     }
 
 private slots:
+    void viewerClientConnectsToRemoteWhenConfigured() {
+        const QString host = qEnvironmentVariable("STAGE11_VIEWER_HOST");
+        if (host.isEmpty()) QSKIP("STAGE11_VIEWER_HOST is not set");
+        ViewerClient client;
+        QSignalSpy errors(&client, &ViewerClient::errorOccurred);
+        client.connectToServer(host, 9200);
+        QTRY_VERIFY_WITH_TIMEOUT(client.connected() || !errors.isEmpty(), 5000);
+        if (!client.connected()) {
+            QFAIL(qPrintable(errors.constFirst().constFirst().toString()));
+        }
+    }
+
     void modelKeepsThreeRobotsIndependent() {
         RobotListModel model;
         model.setRobotOnline(3); model.updateTelemetry(telemetryData(3, 300));
@@ -81,5 +93,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(Stage10Tests)
+QTEST_GUILESS_MAIN(Stage10Tests)
 #include "Stage10Tests.moc"
