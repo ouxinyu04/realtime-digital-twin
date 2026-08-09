@@ -20,8 +20,10 @@ else()
 endif()
 
 if(BUILD_TESTING)
-    find_package(GTest REQUIRED)
+    find_package(GTest QUIET)
+endif()
 
+if(BUILD_TESTING AND GTest_FOUND)
     add_executable(telemetry_core_tests
         tests/ServerProtocolTests.cpp
         tests/StreamParserTests.cpp

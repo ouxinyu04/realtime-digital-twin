@@ -78,6 +78,8 @@ AppConfig ConfigManager::loadFromPath(const QString& configPath)
     }
 
     const QJsonObject root = document.object();
+    config.viewerHost = root.value(QStringLiteral("viewerHost")).toString(config.viewerHost);
+    config.viewerPort = static_cast<quint16>(root.value(QStringLiteral("viewerPort")).toInt(config.viewerPort));
     config.bindAddress = root.value(QStringLiteral("bindAddress")).toString(config.bindAddress);
     config.listenPort = static_cast<quint16>(root.value(QStringLiteral("listenPort")).toInt(config.listenPort));
     config.heartbeatTimeoutMs = root.value(QStringLiteral("heartbeatTimeoutMs")).toInt(config.heartbeatTimeoutMs);
@@ -120,6 +122,8 @@ bool ConfigManager::writeDefaultConfig(const QString& configPath, const AppConfi
     }
 
     QJsonObject root;
+    root.insert(QStringLiteral("viewerHost"), config.viewerHost);
+    root.insert(QStringLiteral("viewerPort"), static_cast<int>(config.viewerPort));
     root.insert(QStringLiteral("bindAddress"), config.bindAddress);
     root.insert(QStringLiteral("listenPort"), static_cast<int>(config.listenPort));
     root.insert(QStringLiteral("heartbeatTimeoutMs"), config.heartbeatTimeoutMs);

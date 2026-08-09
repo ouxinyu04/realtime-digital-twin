@@ -2,10 +2,12 @@
 #include "upper_monitor/ConfigManager.h"
 #include "upper_monitor/DeviceStatusMonitor.h"
 #include "upper_monitor/Logger.h"
+#include "upper_monitor/RobotListModel.h"
 #include "upper_monitor/TcpReceiver.h"
 #include "upper_monitor/TelemetryHistoryStore.h"
 #include "upper_monitor/TelemetryStatsCollector.h"
 #include "upper_monitor/TelemetryViewModel.h"
+#include "upper_monitor/ViewerClient.h"
 
 #include <QDebug>
 #include <QGuiApplication>
@@ -25,6 +27,8 @@ int main(int argc, char* argv[])
     }
 
     TcpReceiver receiver;
+    ViewerClient viewerClient;
+    RobotListModel robotModel;
     TelemetryViewModel telemetry;
     DeviceStatusMonitor statusMonitor(config.heartbeatTimeoutMs);
     TelemetryStatsCollector statsCollector(&receiver);
@@ -56,8 +60,22 @@ int main(int argc, char* argv[])
     alarmCenter.setThresholds(config.alarmThresholds);
     alarmCenter.bind(&statusMonitor, &statsCollector, &telemetry);
 
+    QObject::connect(&viewerClient, &ViewerClient::robotOnline,
+                     &robotModel, &RobotListModel::setRobotOnline);
+    QObject::connect(&viewerClient, &ViewerClient::telemetryUpdated,
+                     &robotModel, &RobotListModel::updateTelemetry);
+    QObject::connect(&viewerClient, &ViewerClient::robotOffline,
+                     &robotModel, &RobotListModel::setRobotOffline);
+    QObject::connect(&viewerClient, &ViewerClient::connectedChanged,
+                     &robotModel,
+                     [&viewerClient, &robotModel]() {
+        if (!viewerClient.connected()) robotModel.setAllOffline();
+    });
+
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("telemetry", &telemetry);
+    engine.rootContext()->setContextProperty("viewerClient", &viewerClient);
+    engine.rootContext()->setContextProperty("robotModel", &robotModel);
     engine.rootContext()->setContextProperty("statusMonitor", &statusMonitor);
     engine.rootContext()->setContextProperty("networkStats", &receiver);
     engine.rootContext()->setContextProperty("telemetryStats", &statsCollector);
@@ -70,13 +88,8 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    const QHostAddress bindAddress(config.bindAddress);
-    if (!receiver.startListen(config.listenPort, bindAddress)) {
-        Logger::shutdown();
-        return 1;
-    }
-
-    qInfo() << "upper monitor listening on" << bindAddress.toString() << ":" << config.listenPort;
+    viewerClient.connectToServer(config.viewerHost, config.viewerPort);
+    qInfo() << "upper monitor connecting to" << config.viewerHost << ":" << config.viewerPort;
     const int exitCode = app.exec();
     Logger::shutdown();
     return exitCode;

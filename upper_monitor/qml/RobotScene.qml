@@ -141,10 +141,8 @@ Window {
 
         PerspectiveCamera {
             id: sceneCamera
-            position: Qt.vector3d(robotRoot.x,
-                                  root.safeNumber(0.25, 0.25),
-                                  robotRoot.z + root.safeNumber(1.2, 1.2))
-            eulerRotation.x: -12
+            position: Qt.vector3d(0, 6, 8)
+            eulerRotation.x: -35
             clipNear: 0.001
             clipFar: 10000
         }
@@ -162,9 +160,15 @@ Window {
             castsShadow: false
         }
 
+        Repeater3D {
+            model: robotModel
+            delegate: RobotEntity {}
+        }
+
         Node {
             id: robotRoot
             objectName: "robotRoot"
+            visible: false
 
             // Interview Point: Coordinate Transformation - protocol X/Y maps to QtQuick 3D X/Z.
             x: root.safeNumber(root.sceneXInMillimeters(), 0) * root.safeNumber(root.millimetersToMeters, 0)

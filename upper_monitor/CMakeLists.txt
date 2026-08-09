@@ -10,28 +10,33 @@ qt_add_executable(upper_monitor
     src/DataController.cpp
     src/DeviceStatusMonitor.cpp
     src/Logger.cpp
+    src/RobotListModel.cpp
     src/TelemetryStatsCollector.cpp
     src/TelemetryHistoryStore.cpp
     src/TelemetryViewModel.cpp
     src/TcpReceiver.cpp
     src/VideoEncoder.cpp
+    src/ViewerClient.cpp
     include/upper_monitor/AlarmCenter.h
     include/upper_monitor/ConfigManager.h
     include/upper_monitor/DataController.h
     include/upper_monitor/DeviceStatusMonitor.h
     include/upper_monitor/Logger.h
+    include/upper_monitor/RobotListModel.h
     include/upper_monitor/SafeQueue.h
     include/upper_monitor/TelemetryStatsCollector.h
     include/upper_monitor/TelemetryHistoryStore.h
     include/upper_monitor/TelemetryViewModel.h
     include/upper_monitor/TcpReceiver.h
     include/upper_monitor/VideoEncoder.h
+    include/upper_monitor/ViewerClient.h
 )
 
 qt_add_qml_module(upper_monitor
     URI UpperMonitor
     VERSION 1.0
     QML_FILES
+        qml/RobotEntity.qml
         qml/RobotScene.qml
 )
 
@@ -67,6 +72,22 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    qt_add_executable(stage10_tests
+        tests/Stage10Tests.cpp
+        src/RobotListModel.cpp
+        src/ViewerClient.cpp
+        include/upper_monitor/RobotListModel.h
+        include/upper_monitor/ViewerClient.h
+    )
+    target_include_directories(stage10_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(stage10_tests PRIVATE telemetry_core Qt6::Core Qt6::Network Qt6::Test)
+    if(MSVC)
+        target_compile_options(stage10_tests PRIVATE /utf-8)
+    endif()
+    add_test(NAME stage10_tests COMMAND stage10_tests)
+    set_tests_properties(stage10_tests PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+
     qt_add_executable(alarm_center_tests
         tests/AlarmCenterTests.cpp
         src/AlarmCenterRules.cpp
@@ -135,6 +156,7 @@ if(BUILD_TESTING)
 
     target_link_libraries(telemetry_history_tests
         PRIVATE
+            telemetry_core
             Qt6::Core
             Qt6::Sql
             Qt6::Test
@@ -190,6 +212,7 @@ if(BUILD_TESTING)
 
     target_link_libraries(performance_metrics_tests
         PRIVATE
+            telemetry_core
             Qt6::Core
             Qt6::Test
     )

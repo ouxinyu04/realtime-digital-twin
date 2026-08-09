@@ -7,6 +7,8 @@
 #include <QtGlobal>
 
 struct AppConfig {
+    QString viewerHost = QStringLiteral("192.168.115.139");
+    quint16 viewerPort = 9200;
     QString bindAddress = QStringLiteral("0.0.0.0");
     quint16 listenPort = 9000;
     int heartbeatTimeoutMs = 1500;
