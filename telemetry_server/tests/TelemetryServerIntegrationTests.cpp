@@ -413,7 +413,7 @@ TEST(TelemetryServerIntegrationTest,
 }
 
 TEST(TelemetryServerIntegrationTest,
-     ForwardsSnapshotUpdatesAndOfflineEventsToSingleViewer) {
+     ForwardsSnapshotUpdatesAndOfflineEventsToMultipleViewers) {
     const std::uint16_t robot_port = reserve_port();
     std::uint16_t viewer_port = reserve_port();
     while (viewer_port == robot_port) {
@@ -459,7 +459,10 @@ TEST(TelemetryServerIntegrationTest,
     EXPECT_EQ(sequences[3], 300U);
 
     auto additional_viewer = connect_to_server(viewer_port);
-    EXPECT_TRUE(wait_for_peer_close(additional_viewer.get()));
+    telemetry::ServerStreamParser additional_parser;
+    const auto additional_snapshot =
+        receive_messages(additional_viewer.get(), additional_parser, 6);
+    ASSERT_EQ(additional_snapshot.size(), 6U);
 
     send_frame(robot1.get(), 1, 101);
     const auto update = receive_messages(viewer.get(), parser, 1);
@@ -468,6 +471,13 @@ TEST(TelemetryServerIntegrationTest,
               telemetry::ServerMessageType::TelemetryUpdate);
     EXPECT_EQ(update[0].message.telemetry.robot_id, 1U);
     EXPECT_EQ(update[0].message.telemetry.sequence, 101U);
+    const auto additional_update =
+        receive_messages(additional_viewer.get(), additional_parser, 1);
+    ASSERT_EQ(additional_update.size(), 1U);
+    EXPECT_EQ(additional_update[0].message.type,
+              telemetry::ServerMessageType::TelemetryUpdate);
+    EXPECT_EQ(additional_update[0].message.telemetry.robot_id, 1U);
+    EXPECT_EQ(additional_update[0].message.telemetry.sequence, 101U);
 
     robot2.reset();
     const auto offline = receive_messages(viewer.get(), parser, 1);
@@ -475,6 +485,15 @@ TEST(TelemetryServerIntegrationTest,
     EXPECT_EQ(offline[0].message.type,
               telemetry::ServerMessageType::RobotOffline);
     EXPECT_EQ(offline[0].message.robot_id, 2U);
+    const auto additional_offline =
+        receive_messages(additional_viewer.get(), additional_parser, 1);
+    ASSERT_EQ(additional_offline.size(), 1U);
+    EXPECT_EQ(additional_offline[0].message.type,
+              telemetry::ServerMessageType::RobotOffline);
+    EXPECT_EQ(additional_offline[0].message.robot_id, 2U);
+
+    additional_viewer.reset();
+    ASSERT_TRUE(server.wait_for_log("Viewer disconnected"));
 
     send_frame(robot3.get(), 3, 301);
     const auto continuing_update = receive_messages(viewer.get(), parser, 1);

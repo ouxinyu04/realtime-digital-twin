@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <sys/epoll.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <csignal>
@@ -16,6 +17,10 @@
 namespace telemetry_server {
 
 namespace {
+
+constexpr std::size_t kMaxViewerCount = 8;
+constexpr std::size_t kMaxViewerBufferSize = 1024U * 1024U;
+constexpr std::size_t kViewerFlushBudget = 64U * 1024U;
 
 [[noreturn]] void throw_system_error(const char* operation) {
     throw std::system_error(errno, std::generic_category(), operation);
@@ -80,9 +85,8 @@ void TelemetryServer::run() {
                 accept_clients();
             } else if (event_fd == viewer_listen_fd_.get()) {
                 accept_viewer();
-            } else if (viewer_.has_value() &&
-                       event_fd == viewer_->socket_fd.get()) {
-                handle_viewer_event(events[index].events);
+            } else if (viewers_.find(event_fd) != viewers_.end()) {
+                handle_viewer_event(event_fd, events[index].events);
             } else {
                 handle_client_event(event_fd, events[index].events);
             }
@@ -90,7 +94,7 @@ void TelemetryServer::run() {
     }
 
     clients_.clear();
-    viewer_.reset();
+    viewers_.clear();
     std::cout << "Telemetry server stopped\n";
 }
 
@@ -239,8 +243,8 @@ void TelemetryServer::accept_viewer() {
         }
 
         UniqueFd viewer_socket(viewer_fd);
-        if (viewer_.has_value()) {
-            std::cerr << "Rejected additional viewer: fd="
+        if (viewers_.size() >= kMaxViewerCount) {
+            std::cerr << "Rejected viewer because limit was reached: fd="
                       << viewer_fd << '\n';
             continue;
         }
@@ -257,7 +261,8 @@ void TelemetryServer::accept_viewer() {
             continue;
         }
 
-        viewer_.emplace(
+        viewers_.emplace(
+            viewer_fd,
             ViewerConnection{std::move(viewer_socket), {}, 0});
         std::cout << "Viewer connected: fd=" << viewer_fd << '\n';
 
@@ -266,50 +271,54 @@ void TelemetryServer::accept_viewer() {
                 continue;
             }
             enqueue_viewer_message(
+                viewer_fd,
                 telemetry::encode_robot_online(entry.first));
             enqueue_viewer_message(
+                viewer_fd,
                 telemetry::encode_telemetry_update(
                     entry.second.telemetry));
         }
     }
 }
 
-void TelemetryServer::handle_viewer_event(std::uint32_t events) {
+void TelemetryServer::handle_viewer_event(int viewer_fd,
+                                          std::uint32_t events) {
     if ((events & EPOLLIN) != 0U) {
-        receive_viewer_data();
+        receive_viewer_data(viewer_fd);
     }
-    if (!viewer_.has_value()) {
+    if (viewers_.find(viewer_fd) == viewers_.end()) {
         return;
     }
 
     if ((events & EPOLLOUT) != 0U) {
-        flush_viewer();
+        flush_viewer(viewer_fd);
     }
-    if (!viewer_.has_value()) {
+    if (viewers_.find(viewer_fd) == viewers_.end()) {
         return;
     }
 
     if ((events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) != 0U) {
-        close_viewer();
+        close_viewer(viewer_fd);
     }
 }
 
-void TelemetryServer::receive_viewer_data() {
-    if (!viewer_.has_value()) {
+void TelemetryServer::receive_viewer_data(int viewer_fd) {
+    auto viewer = viewers_.find(viewer_fd);
+    if (viewer == viewers_.end()) {
         return;
     }
 
     std::uint8_t byte = 0;
     while (true) {
         const ssize_t received =
-            ::recv(viewer_->socket_fd.get(), &byte, sizeof(byte), 0);
+            ::recv(viewer->second.socket_fd.get(), &byte, sizeof(byte), 0);
         if (received > 0) {
             std::cerr << "Viewer sent unexpected data\n";
-            close_viewer();
+            close_viewer(viewer_fd);
             return;
         }
         if (received == 0) {
-            close_viewer();
+            close_viewer(viewer_fd);
             return;
         }
         if (errno == EINTR) {
@@ -318,65 +327,107 @@ void TelemetryServer::receive_viewer_data() {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
             return;
         }
-        close_viewer();
+        close_viewer(viewer_fd);
         return;
     }
 }
 
 void TelemetryServer::enqueue_viewer_message(
     const std::vector<std::uint8_t>& message) {
-    if (!viewer_.has_value()) {
-        return;
+    std::vector<int> viewer_fds;
+    viewer_fds.reserve(viewers_.size());
+    for (const auto& viewer : viewers_) {
+        viewer_fds.push_back(viewer.first);
     }
 
-    viewer_->send_buffer.insert(viewer_->send_buffer.end(),
-                                message.begin(),
-                                message.end());
-    flush_viewer();
+    for (const int viewer_fd : viewer_fds) {
+        enqueue_viewer_message(viewer_fd, message);
+    }
 }
 
-void TelemetryServer::flush_viewer() {
-    if (!viewer_.has_value()) {
+void TelemetryServer::enqueue_viewer_message(
+    int viewer_fd,
+    const std::vector<std::uint8_t>& message) {
+    auto viewer = viewers_.find(viewer_fd);
+    if (viewer == viewers_.end()) {
         return;
     }
 
-    auto& connection = viewer_.value();
-    while (connection.bytes_sent < connection.send_buffer.size()) {
+    auto& connection = viewer->second;
+    const std::size_t pending =
+        connection.send_buffer.size() - connection.bytes_sent;
+    if (message.size() > kMaxViewerBufferSize - pending) {
+        std::cerr << "Disconnected slow viewer: fd=" << viewer_fd << '\n';
+        close_viewer(viewer_fd);
+        return;
+    }
+
+    if (connection.bytes_sent > 0U) {
+        connection.send_buffer.erase(
+            connection.send_buffer.begin(),
+            connection.send_buffer.begin() +
+                static_cast<std::ptrdiff_t>(connection.bytes_sent));
+        connection.bytes_sent = 0;
+    }
+    connection.send_buffer.insert(connection.send_buffer.end(),
+                                  message.begin(),
+                                  message.end());
+    flush_viewer(viewer_fd);
+}
+
+void TelemetryServer::flush_viewer(int viewer_fd) {
+    auto viewer = viewers_.find(viewer_fd);
+    if (viewer == viewers_.end()) {
+        return;
+    }
+
+    auto& connection = viewer->second;
+    std::size_t budget = kViewerFlushBudget;
+    while (connection.bytes_sent < connection.send_buffer.size() &&
+           budget > 0U) {
         const std::size_t remaining =
             connection.send_buffer.size() - connection.bytes_sent;
+        const std::size_t send_size = std::min(remaining, budget);
         const ssize_t sent =
             ::send(connection.socket_fd.get(),
                    connection.send_buffer.data() + connection.bytes_sent,
-                   remaining,
+                   send_size,
                    MSG_NOSIGNAL);
 
         if (sent > 0) {
             connection.bytes_sent += static_cast<std::size_t>(sent);
+            budget -= static_cast<std::size_t>(sent);
             continue;
         }
         if (sent < 0 && errno == EINTR) {
             continue;
         }
         if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            if (!update_viewer_events(true)) {
-                close_viewer();
+            if (!update_viewer_events(viewer_fd, true)) {
+                close_viewer(viewer_fd);
             }
             return;
         }
 
-        close_viewer();
+        close_viewer(viewer_fd);
         return;
     }
 
-    connection.send_buffer.clear();
-    connection.bytes_sent = 0;
-    if (!update_viewer_events(false)) {
-        close_viewer();
+    if (connection.bytes_sent == connection.send_buffer.size()) {
+        connection.send_buffer.clear();
+        connection.bytes_sent = 0;
+        if (!update_viewer_events(viewer_fd, false)) {
+            close_viewer(viewer_fd);
+        }
+    } else if (!update_viewer_events(viewer_fd, true)) {
+        close_viewer(viewer_fd);
     }
 }
 
-bool TelemetryServer::update_viewer_events(bool enable_write) {
-    if (!viewer_.has_value()) {
+bool TelemetryServer::update_viewer_events(int viewer_fd,
+                                           bool enable_write) {
+    const auto viewer = viewers_.find(viewer_fd);
+    if (viewer == viewers_.end()) {
         return false;
     }
 
@@ -385,20 +436,20 @@ bool TelemetryServer::update_viewer_events(bool enable_write) {
     if (enable_write) {
         event.events |= EPOLLOUT;
     }
-    event.data.fd = viewer_->socket_fd.get();
+    event.data.fd = viewer_fd;
 
     return ::epoll_ctl(epoll_fd_.get(),
                        EPOLL_CTL_MOD,
-                       viewer_->socket_fd.get(),
+                       viewer_fd,
                        &event) == 0;
 }
 
-void TelemetryServer::close_viewer() {
-    if (!viewer_.has_value()) {
+void TelemetryServer::close_viewer(int viewer_fd) {
+    const auto viewer = viewers_.find(viewer_fd);
+    if (viewer == viewers_.end()) {
         return;
     }
 
-    const int viewer_fd = viewer_->socket_fd.get();
     if (::epoll_ctl(epoll_fd_.get(),
                     EPOLL_CTL_DEL,
                     viewer_fd,
@@ -408,8 +459,9 @@ void TelemetryServer::close_viewer() {
                   << std::strerror(errno) << '\n';
     }
 
-    viewer_.reset();
-    std::cout << "Viewer disconnected: fd=" << viewer_fd << '\n';
+    viewers_.erase(viewer);
+    std::cout << "Viewer disconnected: fd="
+              << viewer_fd << std::endl;
 }
 
 void TelemetryServer::handle_client_event(int client_fd,

@@ -1,0 +1,10 @@
+# 字段保留设备协议原始数值，不推断坐标、轮速和设备时间戳的物理语义。
+uint8 robot_id
+uint32 sequence
+uint64 timestamp_ms
+float32 x
+float32 y
+float32 heading_degrees
+float32[4] wheel_speeds
+float32 battery_percent
+uint8 status

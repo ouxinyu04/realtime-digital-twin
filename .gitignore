@@ -30,6 +30,8 @@ ui_*.h
 qrc_*.cpp
 *.qmlc
 *.jsc
+__pycache__/
+*.pyc
 
 # === OS ===
 Thumbs.db
@@ -46,6 +48,12 @@ RoboticUserInterfaceTest/build/
 # 运行数据
 config/data/
 config/logs/
+
+# ROS 2 工作区生成目录
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+ros2_ws/validation/
 
 # SQLite 数据库
 *.db

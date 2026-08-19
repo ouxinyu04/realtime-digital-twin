@@ -4,6 +4,7 @@
 #include "telemetry_core/stream_parser.h"
 
 #include <cstdint>
+#include <cstddef>
 #include <optional>
 #include <unordered_map>
 #include <utility>
@@ -93,20 +94,22 @@ private:
     void accept_clients();
     void accept_viewer();
     void close_client(int client_fd);
-    void close_viewer();
+    void close_viewer(int viewer_fd);
     void create_epoll();
     UniqueFd create_listen_socket(std::uint16_t port);
     void enqueue_viewer_message(const std::vector<std::uint8_t>& message);
-    void flush_viewer();
+    void enqueue_viewer_message(int viewer_fd,
+                                const std::vector<std::uint8_t>& message);
+    void flush_viewer(int viewer_fd);
     void handle_client_event(int client_fd, std::uint32_t events);
-    void handle_viewer_event(std::uint32_t events);
+    void handle_viewer_event(int viewer_fd, std::uint32_t events);
     void receive_client_data(int client_fd);
-    void receive_viewer_data();
-    bool update_viewer_events(bool enable_write);
+    void receive_viewer_data(int viewer_fd);
+    bool update_viewer_events(int viewer_fd, bool enable_write);
 
     std::unordered_map<std::uint8_t, RobotState> latest_states_;
     std::unordered_map<int, ClientConnection> clients_;
-    std::optional<ViewerConnection> viewer_;
+    std::unordered_map<int, ViewerConnection> viewers_;
     std::uint16_t robot_port_;
     std::uint16_t viewer_port_;
     UniqueFd epoll_fd_;

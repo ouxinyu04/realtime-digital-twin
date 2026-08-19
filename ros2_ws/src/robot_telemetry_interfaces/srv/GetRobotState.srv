@@ -1,0 +1,5 @@
+uint8 robot_id
+---
+bool found
+bool online
+RobotTelemetry telemetry
