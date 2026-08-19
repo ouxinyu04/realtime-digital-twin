@@ -16,6 +16,7 @@ Release/
 # === IDE - Qt Creator ===
 .qtcreator/
 CMakeLists.txt.user
+CMakeLists.txt.user*
 
 # === CMake ===
 CMakeCache.txt
@@ -42,8 +43,12 @@ Desktop.ini
 RoboticUserInterface/x64/
 RoboticUserInterface/build/
 RoboticUserInterface/FlameGraph
+RoboticUserInterface/perf.data*
 RoboticUserInterfaceTest/x64/
 RoboticUserInterfaceTest/build/
+
+# 不公开的本地 CAD 源文件
+*.SLDPRT
 
 # 运行数据
 config/data/

@@ -3,7 +3,7 @@
   <name>robot_telemetry_interfaces</name>
   <version>0.1.0</version>
   <description>ROS 2 interfaces for the robot telemetry gateway.</description>
-  <maintainer email="xinyu@example.com">xinyu</maintainer>
+  <maintainer email="ouxinyu04@users.noreply.github.com">ouxinyu04</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

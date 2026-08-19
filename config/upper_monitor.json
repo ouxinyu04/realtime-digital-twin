@@ -1,5 +1,5 @@
 {
-    "viewerHost": "192.168.115.139",
+    "viewerHost": "127.0.0.1",
     "viewerPort": 9200,
     "bindAddress": "0.0.0.0",
     "listenPort": 9000,

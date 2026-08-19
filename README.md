@@ -9,12 +9,14 @@
   → V2 / TCP 9100
   → Ubuntu telemetry_server（单线程非阻塞 epoll）
   → viewer V1 / TCP 9200
-  → Windows ViewerClient（QTcpSocket）
-  → RobotListModel（按 robot_id）
-  → Repeater3D / RobotEntity
+  ├→ Windows ViewerClient（QTcpSocket）
+  │   → RobotListModel（按 robot_id）
+  │   → Repeater3D / RobotEntity
+  └→ ROS 2 telemetry_gateway_node
+      → 遥测/在线状态 Topic、状态查询 Service、rosbag2
 ```
 
-Linux 服务端支持多个机器人上行连接，但 viewer V1 第一版只允许一个 Qt 客户端。Qt 主链路运行在主线程事件循环中，不使用网络工作线程或 `SafeQueue`。
+Linux 服务端支持多个机器人上行连接及最多 8 个 viewer，每个 viewer 使用独立发送缓冲；Qt 与 ROS 2 网关可同时连接。Qt 主链路运行在主线程事件循环中，不使用网络工作线程或 `SafeQueue`。
 
 ## 环境
 
@@ -104,7 +106,7 @@ ss -ltnp | grep -E ':(9100|9200)\b'
 
 ```json
 {
-  "viewerHost": "192.168.115.139",
+  "viewerHost": "192.168.1.100",
   "viewerPort": 9200
 }
 ```
@@ -112,7 +114,7 @@ ss -ltnp | grep -E ':(9100|9200)\b'
 Windows 连通性检查：
 
 ```powershell
-Test-NetConnection 192.168.115.139 -Port 9200
+Test-NetConnection 192.168.1.100 -Port 9200
 ```
 
 `ViewerClient` 对局域网 Socket 显式使用 `NoProxy`，断开后每秒重连。TCP 连接状态与单台机器人在线状态是两个不同概念。
@@ -149,6 +151,7 @@ telemetry_core/      纯 C++ 协议、校验与流解析
 telemetry_server/    Linux 单线程 epoll 服务端
 mock_client/         V2 机器人模拟器
 upper_monitor/       Windows Qt/QML/Quick 3D 客户端
+ros2_ws/             ROS 2 消息、网关、launch 与自动验证脚本
 config/              Qt 运行配置
 docs/                架构、协议、目录与简历材料
 ```
@@ -161,7 +164,7 @@ docs/                架构、协议、目录与简历材料
 - 模拟器连接失败：确认命令显式使用 `9100`，而不是默认 `9000`。
 - Qt 一直重连：核对 Ubuntu IP、`viewerHost` 和 `9200` 监听状态。
 - Qt 能启动但没有机器人：确认模拟器连接 `9100`，Qt 连接 `9200`。
-- 第二个 Qt 客户端被断开：viewer V1 只支持一个客户端。
+- 新 viewer 无法连接：服务端最多支持 8 个 viewer，检查现有连接数量和服务端日志。
 - Windows 缺少 Qt DLL：把 Qt `bin` 加入 `PATH`，或使用 `windeployqt`。
 - Ubuntu 重启后无法连接：重新执行 `hostname -I` 并更新 `viewerHost`。
 - 修改配置未生效：从仓库根目录启动，确认使用根目录 `config/upper_monitor.json`。
@@ -169,3 +172,4 @@ docs/                架构、协议、目录与简历材料
 ## 简历描述
 
 真实项目描述与面试要点见 [`docs/resume_project.md`](docs/resume_project.md)。
+ROS 2 网关的构建、运行与验证见 [`ros2_ws/README.md`](ros2_ws/README.md)。

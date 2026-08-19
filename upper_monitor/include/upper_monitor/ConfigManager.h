@@ -7,7 +7,7 @@
 #include <QtGlobal>
 
 struct AppConfig {
-    QString viewerHost = QStringLiteral("192.168.115.139");
+    QString viewerHost = QStringLiteral("127.0.0.1");
     quint16 viewerPort = 9200;
     QString bindAddress = QStringLiteral("0.0.0.0");
     quint16 listenPort = 9000;

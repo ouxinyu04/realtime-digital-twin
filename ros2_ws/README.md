@@ -57,12 +57,23 @@ Service。订阅节点可以使用相同 Topic 验证实时数据与回放数据
 
 ## 自动验证
 
-完成原生 CMake构建和 ROS 2工作区构建后，可以执行：
+先从仓库根目录生成脚本约定的原生构建目录：
 
 ```bash
-./scripts/validate_gateway.sh
+cmake -S . -B build-ros2-preflight -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DBUILD_QT_CLIENT=OFF \
+  -DBUILD_TESTING=ON
+cmake --build build-ros2-preflight -j 4
+ctest --test-dir build-ros2-preflight --output-on-failure
+```
+
+完成上述原生构建和 ROS 2 工作区构建后执行：
+
+```bash
+bash scripts/validate_gateway.sh
 ```
 
 脚本会启动服务端、三台机器人模拟器和网关，验证 Topic、Service、机器人
-离线事件、rosbag2录制与回放，结束时停止测试进程。验证日志写入
+离线与重新上线、rosbag2 两个 Topic 的录制与回放，结束时停止测试进程。验证日志写入
 `validation/<时间>/`，该目录不提交到 Git。
